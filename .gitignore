@@ -1,0 +1,55 @@
+# Dependencies and build outputs
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+coverage/
+.coverage
+target/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+credentials.json
+token*.json
+*.pem
+*.key
+
+# Runtime data (SQLite, LanceDB, thumbnail cache, logs, pid files)
+backend/data/sqlite/*
+!backend/data/sqlite/.gitkeep
+backend/data/lancedb/*
+!backend/data/lancedb/.gitkeep
+backend/data/thumbnail-cache/*
+!backend/data/thumbnail-cache/.gitkeep
+backend/data/run/
+*.db
+*.sqlite
+*.sqlite3
+*.db-shm
+*.db-wal
+*.pid
+*.log
+
+# Local-only assets and task changelogs (not committed)
+frontend/.inspiration/
+not_comit/
+
+# Tooling / editor / OS
+.impeccable/
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
