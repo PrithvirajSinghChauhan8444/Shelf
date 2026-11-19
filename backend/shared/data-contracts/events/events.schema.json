@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local-photos.local/contracts/events/file-event.schema.json",
+  "title": "Local Photos canonical file event",
+  "description": "Normalized event handed to orchestration decision-making. The Rust file-monitoring watcher publishes raw FileEvent records (kind, path, old_path, content_hash, observed_at) to the Redis Stream 'file.events'; the Go event-consumption layer normalizes them into this canonical shape and adds id, source, and received_at. User-initiated REST requests are normalized into the same shape.",
+  "type": "object",
+  "required": ["id", "source", "type", "path", "occurred_at"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique event identifier (Redis Stream entry ID or generated UUID for user input)."
+    },
+    "source": {
+      "enum": ["watcher", "user"],
+      "description": "Where the event entered the system."
+    },
+    "type": {
+      "enum": ["new_file", "moved_file", "updated_file", "deleted_file"]
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Absolute path of the file after the event (old path for deleted_file)."
+    },
+    "old_path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Previous absolute path; required for moved_file."
+    },
+    "content_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "description": "Lowercase BLAKE3 hex digest of the file contents."
+    },
+    "file_type": {
+      "enum": ["image", "video", "document", "audio", "other"]
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 UTC timestamp when the change was observed."
+    },
+    "received_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 UTC timestamp when orchestration accepted the event."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "type": { "const": "moved_file" } },
+        "required": ["type"]
+      },
+      "then": { "required": ["old_path"] }
+    }
+  ]
+}
