@@ -1,0 +1,6 @@
+[workspace]
+resolver = "2"
+members = ["services/file-monitoring"]
+
+[workspace.package]
+edition = "2021"
