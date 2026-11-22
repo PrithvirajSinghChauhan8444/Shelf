@@ -1,6 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["services/file-monitoring"]
+members = [
+    "services/file-monitoring",
+    "services/metadata-and-thumbnails",
+]
 
 [workspace.package]
 edition = "2021"

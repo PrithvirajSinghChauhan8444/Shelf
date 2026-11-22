@@ -1,0 +1,9 @@
+[package]
+name = "metadata-and-thumbnails"
+version = "0.1.0"
+edition.workspace = true
+description = "Extracts file metadata, generates thumbnails, detects duplicates, and manages the thumbnail cache"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
