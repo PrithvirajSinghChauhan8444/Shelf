@@ -20,6 +20,7 @@ The dev server proxies `/api` and `/healthz` to `http://127.0.0.1:8080`. Overrid
 | --- | --- |
 | `src/lib/api.ts` | Typed REST client + `ApiError` handling for the orchestration contract |
 | `src/types.ts` | Shared frontend types matching `backend/shared/data-contracts/api/api-contract.md` |
+| `src/components/` | Search bar, search results, file browser, timeline, file details, status badge |
 | `src/App.tsx` | Dashboard shell wiring status, files, search, and selection |
 | `src/styles.css` | Dashboard styling (dark theme) |
 
