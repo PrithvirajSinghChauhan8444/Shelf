@@ -10,9 +10,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/PrithvirajSinghChauhan8444/Local-Photos/backend/services/orchestration/internal/api"
-	"github.com/PrithvirajSinghChauhan8444/Local-Photos/backend/services/orchestration/internal/config"
-	"github.com/PrithvirajSinghChauhan8444/Local-Photos/backend/services/orchestration/internal/jobs"
+	"github.com/PrithvirajSinghChauhan8444/Shelf/backend/services/orchestration/internal/api"
+	"github.com/PrithvirajSinghChauhan8444/Shelf/backend/services/orchestration/internal/config"
+	"github.com/PrithvirajSinghChauhan8444/Shelf/backend/services/orchestration/internal/jobs"
 )
 
 func main() {

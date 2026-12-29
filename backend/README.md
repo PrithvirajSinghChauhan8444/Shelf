@@ -1,6 +1,6 @@
 # Backend
 
-Backend services for Local Photos, organised by the language and responsibility decisions in [`docs/Local-Photos/Planning/TechTalk.md`](../docs/Local-Photos/Planning/TechTalk.md).
+Backend services for Shelf, organised by the language and responsibility decisions in [`docs/Shelf/Planning/TechTalk.md`](../docs/Shelf/Planning/TechTalk.md).
 
 ## Services
 
@@ -24,7 +24,7 @@ Schemas and payload shapes live in [`shared/data-contracts`](shared/data-contrac
 
 `data/` holds gitignored runtime state:
 
-- `data/sqlite/` — metadata database (`local-photos.db`)
+- `data/sqlite/` — metadata database (`shelf.db`)
 - `data/lancedb/` — vector store
 - `data/thumbnail-cache/` — generated thumbnails
 

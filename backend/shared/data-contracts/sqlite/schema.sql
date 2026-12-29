@@ -1,4 +1,4 @@
--- Local Photos — SQLite metadata schema (initial scaffold)
+-- Shelf — SQLite metadata schema (initial scaffold)
 -- Stores file identity, metadata, thumbnails, tags, albums, trash, and job state.
 -- Vector embeddings live in LanceDB; this database holds metadata + FTS5 text.
 

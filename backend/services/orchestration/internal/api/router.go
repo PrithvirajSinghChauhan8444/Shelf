@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/PrithvirajSinghChauhan8444/Local-Photos/backend/services/orchestration/internal/config"
-	"github.com/PrithvirajSinghChauhan8444/Local-Photos/backend/services/orchestration/internal/jobs"
+	"github.com/PrithvirajSinghChauhan8444/Shelf/backend/services/orchestration/internal/config"
+	"github.com/PrithvirajSinghChauhan8444/Shelf/backend/services/orchestration/internal/jobs"
 )
 
 // Server owns the REST handlers exposed to the dashboard and future clients.

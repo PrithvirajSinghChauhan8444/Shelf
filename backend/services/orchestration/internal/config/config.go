@@ -21,7 +21,7 @@ func Load() Config {
 	return Config{
 		Addr:            ":" + port,
 		RedisURL:        getenv("REDIS_URL", "redis://127.0.0.1:6379"),
-		SQLitePath:      getenv("SQLITE_PATH", "../../data/sqlite/local-photos.db"),
+		SQLitePath:      getenv("SQLITE_PATH", "../../data/sqlite/shelf.db"),
 		DataDir:         getenv("DATA_DIR", "../../data"),
 		AllowedOrigins:  []string{"http://localhost:5173", "http://127.0.0.1:5173"},
 		ShutdownTimeout: 10 * time.Second,

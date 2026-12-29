@@ -1,4 +1,4 @@
-# Local Photos dashboard
+# Shelf dashboard
 
 React + TypeScript + Vite web dashboard for browsing, searching, and managing your local library. It talks only to the Go orchestration REST API (proxied at `/api` in development).
 

@@ -46,7 +46,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let path = std::env::temp_dir().join(format!("file-monitoring-hash-{unique}.bin"));
-        let contents = b"local photos test payload";
+        let contents = b"shelf test payload";
         fs::write(&path, contents).unwrap();
 
         let from_file = hash_file(&path).unwrap();

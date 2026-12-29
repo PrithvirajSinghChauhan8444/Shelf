@@ -158,7 +158,7 @@ export default function App() {
       <header className="app-header">
         <div>
           <p className="eyebrow">Local-first library</p>
-          <h1>Local Photos</h1>
+          <h1>Shelf</h1>
         </div>
         <StatusBadge
           state={connection}

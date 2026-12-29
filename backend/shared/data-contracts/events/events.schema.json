@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://local-photos.local/contracts/events/file-event.schema.json",
-  "title": "Local Photos canonical file event",
+  "$id": "https://shelf.local/contracts/events/file-event.schema.json",
+  "title": "Shelf canonical file event",
   "description": "Normalized event handed to orchestration decision-making. The Rust file-monitoring watcher publishes raw FileEvent records (kind, path, old_path, content_hash, observed_at) to the Redis Stream 'file.events'; the Go event-consumption layer normalizes them into this canonical shape and adds id, source, and received_at. User-initiated REST requests are normalized into the same shape.",
   "type": "object",
   "required": ["id", "source", "type", "path", "occurred_at"],

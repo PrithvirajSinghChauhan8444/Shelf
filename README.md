@@ -1,13 +1,13 @@
-# Local Photos
+# Shelf
 
 A local-first, LLM-powered platform to find, organise and manage your photos, documents, audio and video.
 
-The full product definition and architectural decisions live in [`docs/Local-Photos/Planning`](docs/Local-Photos/Planning):
+The full product definition and architectural decisions live in [`docs/Shelf/Planning`](docs/Shelf/Planning):
 
-- [`FeatureList.md`](docs/Local-Photos/Planning/FeatureList.md) — product scope and phase 1 / phase 2 features
-- [`TechTalk.md`](docs/Local-Photos/Planning/TechTalk.md) — language, storage and transport decisions
-- [`Deep-Dive/Detailed Feature.md`](docs/Local-Photos/Planning/Deep-Dive/Detailed%20Feature.md) — service responsibilities and flows
-- [`Deep-Dive/Folder Structure.md`](docs/Local-Photos/Planning/Deep-Dive/Folder%20Structure.md) — intended folder layout
+- [`FeatureList.md`](docs/Shelf/Planning/FeatureList.md) — product scope and phase 1 / phase 2 features
+- [`TechTalk.md`](docs/Shelf/Planning/TechTalk.md) — language, storage and transport decisions
+- [`Deep-Dive/Detailed Feature.md`](docs/Shelf/Planning/Deep-Dive/Detailed%20Feature.md) — service responsibilities and flows
+- [`Deep-Dive/Folder Structure.md`](docs/Shelf/Planning/Deep-Dive/Folder%20Structure.md) — intended folder layout
 
 ## Architecture at a glance
 
@@ -25,7 +25,7 @@ Services communicate over **REST/HTTP + JSON** for request/response and **Redis 
 ## Repository layout
 
 ```text
-Local_photoes/
+Shelf/
 ├── docs/                       # Planning docs (source of truth)
 ├── backend/
 │   ├── Cargo.toml              # Rust workspace for the Rust services
