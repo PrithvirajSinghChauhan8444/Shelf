@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Starts, stops, and inspects the local development services.
 #
+# Automatically picks the first available port starting at each service's
+# default (or env override) so Shelf runs cleanly alongside other servers.
+#
 # Usage: service-orchestration.sh <start|stop|restart|status> [service|all]
 # Services: orchestration, retrieval, dashboard (alias: all)
 set -euo pipefail
@@ -16,6 +19,7 @@ DASHBOARD_DIR="$REPO_DIR/frontend/dashboard"
 ORCH_PORT="${ORCH_PORT:-8080}"
 AI_PORT="${AI_PORT:-8100}"
 DASHBOARD_PORT="${DASHBOARD_PORT:-5173}"
+DASHBOARD_HOST="${DASHBOARD_HOST:-0.0.0.0}"
 
 ALL_SERVICES=(orchestration retrieval dashboard)
 
@@ -26,15 +30,84 @@ usage() {
 Usage: service-orchestration.sh <start|stop|restart|status> [service|all]
 
 Services:
-  orchestration   Go API server            (default port 8080)
-  retrieval       Python AI pipeline       (default port 8100)
-  dashboard       React Vite dev server    (default port 5173)
+  orchestration   Go API server            (preferred port 8080)
+  retrieval       Python AI pipeline       (preferred port 8100)
+  dashboard       React Vite dev server    (preferred port 5173)
   all             All three services
+
+Ports step upward automatically when a preferred port is already in use.
+Override starting ports with ORCH_PORT, AI_PORT, or DASHBOARD_PORT.
+Override dashboard bind host with DASHBOARD_HOST (default 0.0.0.0 for LAN access).
 EOF
 }
 
 pid_file() { echo "$RUN_DIR/$1.pid"; }
+port_file() { echo "$RUN_DIR/$1.port"; }
 log_file() { echo "$LOG_DIR/$1.log"; }
+
+find_free_port() {
+  local start_port="$1"
+  local bind_host="${2:-0.0.0.0}"
+  python3 - "$start_port" "$bind_host" <<'PY'
+import socket, sys
+
+start = int(sys.argv[1])
+host = sys.argv[2]
+for port in range(start, start + 200):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind((host, port))
+            print(port)
+            sys.exit(0)
+        except OSError:
+            continue
+sys.stderr.write(f"error: no free port found in range {start}-{start + 199}\n")
+sys.exit(1)
+PY
+}
+
+list_lan_ips() {
+  ip -4 -o addr show scope global 2>/dev/null \
+    | awk '$2 !~ /^(docker|br-|veth)/ {print $4}' \
+    | cut -d/ -f1 || true
+}
+
+build_allowed_origins() {
+  local ports=("$@")
+  local seen=","
+  local out=""
+  local p ip origin
+  for p in "${ports[@]}"; do
+    [ -n "$p" ] || continue
+    case "$seen" in
+      *",$p,"*) continue ;;
+    esac
+    seen="${seen}${p},"
+    for origin in "http://localhost:${p}" "http://127.0.0.1:${p}"; do
+      out="${out:+${out},}${origin}"
+    done
+    while IFS= read -r ip; do
+      [ -n "$ip" ] && out="${out},http://${ip}:${p}"
+    done < <(list_lan_ips)
+  done
+  printf '%s' "$out"
+}
+
+print_network_urls() {
+  local port="$1"
+  local ip
+  while IFS= read -r ip; do
+    [ -n "$ip" ] && echo "  Network: http://$ip:$port"
+  done < <(list_lan_ips)
+}
+
+read_port() {
+  local service="$1"
+  local file
+  file="$(port_file "$service")"
+  [ -f "$file" ] && cat "$file" 2>/dev/null || true
+}
 
 is_running() {
   local service="$1"
@@ -49,40 +122,71 @@ is_running() {
 start_service() {
   local service="$1"
   if is_running "$service"; then
-    echo "$service is already running (pid $(cat "$(pid_file "$service")"))"
+    local running_port
+    running_port="$(read_port "$service")"
+    echo "$service is already running${running_port:+ on http://127.0.0.1:$running_port} (pid $(cat "$(pid_file "$service")"))"
     return 0
   fi
 
   case "$service" in
     orchestration)
+      local port dash_port origins
+      port="$(find_free_port "$ORCH_PORT" "0.0.0.0")"
+      dash_port="$(read_port dashboard)"
+      origins="$(build_allowed_origins "$DASHBOARD_PORT" "$dash_port")"
+      if [ "$port" != "$ORCH_PORT" ]; then
+        echo "Note: port $ORCH_PORT busy; using $port for orchestration"
+      fi
       echo "Building orchestration..."
       (cd "$ORCH_DIR" && go build -o "$RUN_DIR/orchestration" ./cmd/server)
       (
         cd "$ORCH_DIR"
-        exec env PORT="$ORCH_PORT" "$RUN_DIR/orchestration" >>"$(log_file "$service")" 2>&1
+        exec env PORT="$port" ALLOWED_ORIGINS="$origins" "$RUN_DIR/orchestration" >>"$(log_file "$service")" 2>&1
       ) &
       echo $! >"$(pid_file "$service")"
-      echo "Started orchestration on http://127.0.0.1:$ORCH_PORT (pid $(cat "$(pid_file "$service")"))"
+      echo "$port" >"$(port_file "$service")"
+      echo "Started orchestration on http://127.0.0.1:$port (pid $(cat "$(pid_file "$service")"))"
+      print_network_urls "$port"
       ;;
     retrieval)
+      local port
+      port="$(find_free_port "$AI_PORT" "127.0.0.1")"
+      if [ "$port" != "$AI_PORT" ]; then
+        echo "Note: port $AI_PORT busy; using $port for retrieval"
+      fi
       (
         cd "$AI_DIR"
-        exec env PORT="$AI_PORT" python3 -m app >>"$(log_file "$service")" 2>&1
+        exec env PORT="$port" python3 -m app >>"$(log_file "$service")" 2>&1
       ) &
       echo $! >"$(pid_file "$service")"
-      echo "Started retrieval on http://127.0.0.1:$AI_PORT (pid $(cat "$(pid_file "$service")"))"
+      echo "$port" >"$(port_file "$service")"
+      echo "Started retrieval on http://127.0.0.1:$port (pid $(cat "$(pid_file "$service")"))"
       ;;
     dashboard)
       if [ ! -d "$DASHBOARD_DIR/node_modules" ]; then
-        echo "error: dashboard dependencies missing; run 'npm install' in $DASHBOARD_DIR" >&2
-        return 1
+        echo "Installing dashboard dependencies..."
+        (cd "$DASHBOARD_DIR" && npm install)
+      fi
+      local port orch_active_port
+      port="$(find_free_port "$DASHBOARD_PORT" "$DASHBOARD_HOST")"
+      orch_active_port="$(read_port orchestration)"
+      orch_active_port="${orch_active_port:-$ORCH_PORT}"
+      if [ "$port" != "$DASHBOARD_PORT" ]; then
+        echo "Note: port $DASHBOARD_PORT busy; using $port for dashboard"
       fi
       (
         cd "$DASHBOARD_DIR"
-        exec ./node_modules/.bin/vite --host 127.0.0.1 --port "$DASHBOARD_PORT" >>"$(log_file "$service")" 2>&1
+        exec env DASHBOARD_HOST="$DASHBOARD_HOST" VITE_DASHBOARD_PORT="$port" ORCH_PORT="$orch_active_port" ORCH_URL="http://127.0.0.1:$orch_active_port" \
+          ./node_modules/.bin/vite --host "$DASHBOARD_HOST" --port "$port" --strictPort >>"$(log_file "$service")" 2>&1
       ) &
       echo $! >"$(pid_file "$service")"
-      echo "Started dashboard on http://127.0.0.1:$DASHBOARD_PORT (pid $(cat "$(pid_file "$service")"))"
+      echo "$port" >"$(port_file "$service")"
+      echo "Started dashboard on http://127.0.0.1:$port (bind $DASHBOARD_HOST, API proxy -> :$orch_active_port, pid $(cat "$(pid_file "$service")"))"
+      if [ "$DASHBOARD_HOST" = "0.0.0.0" ] || [ "$DASHBOARD_HOST" = "::" ]; then
+        print_network_urls "$port"
+      elif [ "$DASHBOARD_HOST" != "127.0.0.1" ] && [ "$DASHBOARD_HOST" != "localhost" ]; then
+        echo "  Network: http://$DASHBOARD_HOST:$port"
+      fi
       ;;
     *)
       echo "error: unknown service '$service'" >&2
@@ -98,7 +202,7 @@ stop_service() {
   file="$(pid_file "$service")"
   if ! is_running "$service"; then
     echo "$service is not running"
-    rm -f "$file"
+    rm -f "$file" "$(port_file "$service")"
     return 0
   fi
 
@@ -112,14 +216,25 @@ stop_service() {
   if kill -0 "$pid" 2>/dev/null; then
     kill -9 "$pid" 2>/dev/null || true
   fi
-  rm -f "$file"
+  rm -f "$file" "$(port_file "$service")"
   echo "Stopped $service (pid $pid)"
 }
 
 status_service() {
   local service="$1"
   if is_running "$service"; then
-    echo "$service: running (pid $(cat "$(pid_file "$service")"), log $(log_file "$service"))"
+    local port
+    port="$(read_port "$service")"
+    echo "$service: running${port:+ at http://127.0.0.1:$port} (pid $(cat "$(pid_file "$service")"), log $(log_file "$service"))"
+    if [ -n "$port" ] && [ "$service" = "orchestration" ]; then
+      print_network_urls "$port"
+    elif [ -n "$port" ] && [ "$service" = "dashboard" ]; then
+      if [ "$DASHBOARD_HOST" = "0.0.0.0" ] || [ "$DASHBOARD_HOST" = "::" ]; then
+        print_network_urls "$port"
+      elif [ "$DASHBOARD_HOST" != "127.0.0.1" ] && [ "$DASHBOARD_HOST" != "localhost" ]; then
+        echo "  Network: http://$DASHBOARD_HOST:$port"
+      fi
+    fi
   else
     echo "$service: stopped"
   fi
