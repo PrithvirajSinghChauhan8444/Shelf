@@ -12,12 +12,15 @@ pub enum FileType {
     Other,
 }
 
+pub(crate) fn normalized_extension(path: &Path) -> Option<String> {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase())
+}
+
 impl FileType {
     pub fn from_path(path: &Path) -> Self {
-        let extension = path
-            .extension()
-            .and_then(|value| value.to_str())
-            .map(|value| value.to_ascii_lowercase());
+        let extension = normalized_extension(path);
 
         match extension.as_deref() {
             Some("jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "tiff" | "tif" | "heic"
@@ -27,16 +30,6 @@ impl FileType {
             | "xls" | "xlsx" | "csv") => Self::Document,
             Some("mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "opus" | "wma") => Self::Audio,
             _ => Self::Other,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Image => "image",
-            Self::Video => "video",
-            Self::Document => "document",
-            Self::Audio => "audio",
-            Self::Other => "other",
         }
     }
 }

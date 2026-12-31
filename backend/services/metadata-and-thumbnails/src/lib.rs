@@ -9,7 +9,7 @@ pub mod duplicates;
 pub mod metadata;
 pub mod thumbnail;
 
-pub use cache::{CacheDecision, ThumbnailCache};
+pub use cache::{CacheDecision, InvalidHashError, ThumbnailCache};
 pub use contracts::{BatchResponse, FileResult};
 pub use metadata::{extract_basic, ExtractedMetadata};
 pub use thumbnail::{FileType, ThumbnailRequest};

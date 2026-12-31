@@ -43,25 +43,46 @@ impl PendingDeletionTable {
     /// A new file appeared at `new_path` with `new_hash`.
     ///
     /// If it matches an unexpired held path by content hash, the held path is
-    /// returned as the old location of a move/rename.
+    /// returned as the old location of a move/rename. Expired entries are left
+    /// in the table so eviction stays exclusively in `expire`.
     pub fn resolve_appearance(
         &mut self,
         new_path: &Path,
         new_hash: &str,
         now: u64,
     ) -> Option<PathBuf> {
-        self.expire(now);
-
-        let matched_old_path = self
+        let same_path_hash_match = self
             .entries
-            .iter()
-            .filter(|(_, entry)| entry.last_known_hash.as_deref() == Some(new_hash))
-            .min_by_key(|(_, entry)| now.saturating_sub(entry.disappeared_at))
-            .map(|(path, _)| path.clone())?;
+            .get(new_path)
+            .filter(|entry| self.is_unexpired(entry, now))
+            .map(|entry| entry.last_known_hash.as_deref() == Some(new_hash));
+        if let Some(same_content) = same_path_hash_match {
+            // Same path reappeared: clear its pending entry rather than reporting a self-move.
+            self.entries.remove(new_path);
+            if same_content {
+                return None;
+            }
+        }
 
+        let matched_old_path = self.find_move_candidate(new_path, new_hash, now)?;
         self.entries.remove(&matched_old_path);
-        let _ = new_path;
         Some(matched_old_path)
+    }
+
+    fn is_unexpired(&self, entry: &PendingEntry, now: u64) -> bool {
+        now.saturating_sub(entry.disappeared_at) <= self.ttl_secs
+    }
+
+    fn find_move_candidate(&self, new_path: &Path, new_hash: &str, now: u64) -> Option<PathBuf> {
+        self.entries
+            .iter()
+            .filter(|(path, entry)| {
+                path.as_path() != new_path
+                    && self.is_unexpired(entry, now)
+                    && entry.last_known_hash.as_deref() == Some(new_hash)
+            })
+            .min_by_key(|(path, entry)| (now.saturating_sub(entry.disappeared_at), path.as_path()))
+            .map(|(path, _)| path.clone())
     }
 
     /// Drop expired entries and return the paths whose deletions are now
@@ -136,6 +157,60 @@ mod tests {
         let resolved = table.resolve_appearance(Path::new("/photos/new.jpg"), "hash-a", 200);
 
         assert_eq!(resolved, None);
+        assert_eq!(table.len(), 1);
+        assert_eq!(table.expire(200), vec![PathBuf::from("/photos/old.jpg")]);
+    }
+
+    #[test]
+    fn resolve_appearance_retains_expired_unrelated_entry_for_expire() {
+        let mut table = PendingDeletionTable::new(5);
+        table.hold("/photos/stale.jpg", Some("hash-stale".into()), 100);
+        table.hold("/photos/fresh.jpg", Some("hash-fresh".into()), 105);
+
+        let moved_from =
+            table.resolve_appearance(Path::new("/photos/moved.jpg"), "hash-fresh", 107);
+
+        assert_eq!(moved_from, Some(PathBuf::from("/photos/fresh.jpg")));
+        assert_eq!(table.expire(107), vec![PathBuf::from("/photos/stale.jpg")]);
         assert!(table.is_empty());
+    }
+
+    #[test]
+    fn resolve_appearance_breaks_equal_timestamp_ties_deterministically() {
+        for _ in 0..16 {
+            let mut table = PendingDeletionTable::new(5);
+            table.hold("/photos/c.jpg", Some("hash-dup".into()), 100);
+            table.hold("/photos/a.jpg", Some("hash-dup".into()), 100);
+            table.hold("/photos/b.jpg", Some("hash-dup".into()), 100);
+
+            let moved_from =
+                table.resolve_appearance(Path::new("/photos/moved.jpg"), "hash-dup", 102);
+
+            assert_eq!(moved_from, Some(PathBuf::from("/photos/a.jpg")));
+        }
+    }
+
+    #[test]
+    fn same_path_recreation_does_not_report_self_move() {
+        let mut table = PendingDeletionTable::new(5);
+        table.hold("/photos/same.jpg", Some("hash-a".into()), 100);
+
+        let moved_from = table.resolve_appearance(Path::new("/photos/same.jpg"), "hash-a", 102);
+
+        assert_eq!(moved_from, None);
+        assert!(table.is_empty());
+    }
+
+    #[test]
+    fn same_path_recreation_leaves_other_matching_path_held() {
+        let mut table = PendingDeletionTable::new(5);
+        table.hold("/photos/same.jpg", Some("hash-a".into()), 100);
+        table.hold("/photos/other.jpg", Some("hash-a".into()), 100);
+
+        let moved_from = table.resolve_appearance(Path::new("/photos/same.jpg"), "hash-a", 102);
+
+        assert_eq!(moved_from, None);
+        assert_eq!(table.len(), 1);
+        assert_eq!(table.expire(106), vec![PathBuf::from("/photos/other.jpg")]);
     }
 }
