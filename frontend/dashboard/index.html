@@ -1,10 +1,26 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Local-first photo, document, audio and video library" />
+    <meta name="description" content="Shelf — local-first photo, document, audio, and video library" />
+    <meta name="color-scheme" content="dark light" />
     <title>Shelf</title>
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem("shelf_theme_preference") || "dark";
+          var resolved = pref;
+          if (pref === "system") {
+            resolved = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+          }
+          document.documentElement.dataset.theme = resolved === "light" ? "light" : "dark";
+          document.documentElement.dataset.themePreference = pref;
+        } catch (e) {
+          document.documentElement.dataset.theme = "dark";
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

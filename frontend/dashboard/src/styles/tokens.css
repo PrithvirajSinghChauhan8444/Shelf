@@ -1,0 +1,185 @@
+/* ==========================================================================
+   Shelf Design Tokens — Strictly Isolated Dual-Theme System
+   Dark (default): Pure Neutral Obsidian (#000000 / #121212 / #1d1d1d / #333333)
+   Light: Daylight Glass Porcelain (#eef2f8 / #f8f9fb / frosted white glass)
+   ========================================================================== */
+
+:root,
+:root:not([data-theme="light"]) {
+  color-scheme: dark;
+
+  /* Typography */
+  --font-sans: "Figtree", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Radii (continuous squircle hierarchy) */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+  --r-frame: 24px;
+  --r-pill: 9999px;
+
+  /* Spacing */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+
+  /* Apple-style Motion & Easing */
+  --shelf-ease-calm: cubic-bezier(0.4, 0, 0.6, 1);
+  --shelf-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --shelf-dur-press: 100ms;
+  --shelf-dur-theme: 260ms;
+
+  /* Vivid Kind Badges (solid fills, white glyphs — no gradients/pastels/yellow) */
+  --kind-photo: #116b45;
+  --kind-video: #2f62e6;
+  --kind-document: #0f8a8a;
+  --kind-audio: #7c4fd1;
+  --kind-link: #c94b8c;
+  --kind-other: #4a4a4a;
+
+  /* Pure Neutral Obsidian Dark Surfaces (tonal separation instead of box outlines) */
+  --canvas: #000000;
+  --canvas-bg: #000000;
+  --ground: #000000;
+  --rail: #090909;
+  --surface: #131313;
+  --surface-elevated: #191919;
+  --surface-glass: rgba(20, 20, 20, 0.82);
+  --surface-glass-strong: rgba(22, 22, 22, 0.94);
+  --surface-toolbar: rgba(12, 12, 12, 0.78);
+  --specular-edge: rgba(255, 255, 255, 0.06);
+  --item: #1c1c1c;
+  --hover: #252525;
+  --active-subtle: #222222;
+
+  /* Whisper-quiet Hairlines (structural dividers only — never loud card outlines) */
+  --border: rgba(255, 255, 255, 0.06);
+  --border-subtle: rgba(255, 255, 255, 0.045);
+  --border-strong: rgba(255, 255, 255, 0.12);
+
+  /* Neutral Ink */
+  --ink-primary: #f5f5f5;
+  --ink-secondary: #c8c8c8;
+  --ink-muted: #a8a8a8;
+
+  /* Inverse Primary Actions */
+  --inverse-bg: #f2f2f2;
+  --inverse-bg-hover: #ffffff;
+  --inverse-ink: #111111;
+
+  /* Focus Accent (vivid blue in dark mode — no purple iris) */
+  --focus-accent: #6b93ff;
+  --focus-ring: rgba(107, 147, 255, 0.45);
+  --focus-soft: rgba(107, 147, 255, 0.14);
+
+  /* Semantic State (dark uses violet for review/pending instead of amber/yellow) */
+  --safe: #1fd17a;
+  --safe-bg: rgba(31, 209, 122, 0.14);
+  --safe-border: rgba(31, 209, 122, 0.34);
+
+  --review: #a259ff;
+  --review-bg: rgba(162, 89, 255, 0.15);
+  --review-border: rgba(162, 89, 255, 0.36);
+
+  --risk: #ff6b6b;
+  --risk-bg: rgba(255, 107, 107, 0.14);
+  --risk-border: rgba(255, 107, 107, 0.36);
+
+  /* Shadows & Scrim */
+  --shadow-shell: none;
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+  --shadow-composer: 0 8px 28px rgba(0, 0, 0, 0.45);
+  --shadow-card-hover: 0 12px 30px rgba(0, 0, 0, 0.55);
+  --shadow-popover: 0 18px 46px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-dialog: 0 28px 80px rgba(0, 0, 0, 0.82);
+  --scrim: rgba(0, 0, 0, 0.68);
+  --dot-grid: rgba(255, 255, 255, 0.09);
+  --edge-mask-top: linear-gradient(to bottom, #000000 0%, rgba(0, 0, 0, 0.85) 45%, transparent 100%);
+  --edge-mask-surface: linear-gradient(to bottom, #121212 0%, rgba(18, 18, 18, 0.82) 50%, transparent 100%);
+  --glass-blur: blur(22px) saturate(160%);
+  --hatch-stripe: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.06),
+    rgba(255, 255, 255, 0.06) 4px,
+    transparent 4px,
+    transparent 9px
+  );
+}
+
+/* ==========================================================================
+   Light Theme — Daylight Glass Porcelain (strictly isolated)
+   ========================================================================== */
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --canvas: #eef2f8;
+  --canvas-bg:
+    radial-gradient(62% 50% at 14% 6%, rgba(255, 255, 255, 0.92) 0%, rgba(238, 242, 248, 0) 68%),
+    radial-gradient(50% 42% at 88% 12%, rgba(226, 233, 252, 0.55) 0%, rgba(238, 242, 248, 0) 70%),
+    linear-gradient(180deg, #eef2f8 0%, #f5f7fb 100%);
+  --ground: #f3f5f9;
+  --rail: #eef1f6;
+  --surface: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-glass: rgba(255, 255, 255, 0.8);
+  --surface-glass-strong: rgba(255, 255, 255, 0.94);
+  --surface-toolbar: rgba(243, 245, 249, 0.78);
+  --specular-edge: rgba(255, 255, 255, 0.96);
+  --item: #eaedf3;
+  --hover: #e2e6ee;
+  --active-subtle: #e6e9f1;
+
+  --border: rgba(15, 23, 42, 0.06);
+  --border-subtle: rgba(15, 23, 42, 0.045);
+  --border-strong: rgba(15, 23, 42, 0.12);
+
+  --ink-primary: #14171f;
+  --ink-secondary: #545b68;
+  --ink-muted: #646b78;
+
+  --inverse-bg: #14171f;
+  --inverse-bg-hover: #222836;
+  --inverse-ink: #ffffff;
+
+  --focus-accent: #5b4ae6;
+  --focus-ring: rgba(91, 74, 230, 0.35);
+  --focus-soft: rgba(91, 74, 230, 0.1);
+
+  --safe: #116b45;
+  --safe-bg: #e6f6ee;
+  --safe-border: rgba(17, 107, 69, 0.24);
+
+  --review: #9a5d07;
+  --review-bg: #fef3dc;
+  --review-border: rgba(154, 93, 7, 0.24);
+
+  --risk: #a62626;
+  --risk-bg: #fdeceb;
+  --risk-border: rgba(166, 38, 38, 0.24);
+
+  --shadow-shell: none;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.03);
+  --shadow-composer: 0 6px 22px rgba(18, 21, 28, 0.06);
+  --shadow-card-hover: 0 10px 24px rgba(18, 21, 28, 0.08);
+  --shadow-popover: 0 14px 36px rgba(18, 21, 28, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  --shadow-dialog: 0 24px 68px rgba(18, 21, 28, 0.18);
+  --scrim: rgba(20, 23, 31, 0.36);
+  --dot-grid: rgba(20, 23, 31, 0.11);
+  --edge-mask-top: linear-gradient(to bottom, #f8f9fb 0%, rgba(248, 249, 251, 0.85) 48%, transparent 100%);
+  --edge-mask-surface: linear-gradient(to bottom, #ffffff 0%, rgba(255, 255, 255, 0.85) 50%, transparent 100%);
+  --glass-blur: blur(26px) saturate(175%);
+  --hatch-stripe: repeating-linear-gradient(
+    -45deg,
+    rgba(20, 23, 31, 0.06),
+    rgba(20, 23, 31, 0.06) 4px,
+    transparent 4px,
+    transparent 9px
+  );
+}

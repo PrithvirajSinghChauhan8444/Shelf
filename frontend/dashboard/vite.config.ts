@@ -1,13 +1,21 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
+const dashboardHost = process.env.DASHBOARD_HOST ?? process.env.HOST ?? "0.0.0.0";
+const dashboardPort = Number(process.env.VITE_DASHBOARD_PORT ?? process.env.PORT ?? 5173);
+const orchPort = process.env.ORCH_PORT ?? "8080";
+const apiTarget = process.env.ORCH_URL ?? `http://127.0.0.1:${orchPort}`;
+
 export default defineConfig({
   plugins: [react()],
   server: {
-    port: 5173,
+    host: dashboardHost,
+    port: Number.isFinite(dashboardPort) && dashboardPort > 0 ? dashboardPort : 5173,
+    // Allow Vite to step to the next free port when multiple servers are running.
+    strictPort: false,
     proxy: {
-      "/api": "http://127.0.0.1:8080",
-      "/healthz": "http://127.0.0.1:8080",
+      "/api": apiTarget,
+      "/healthz": apiTarget,
     },
   },
 });

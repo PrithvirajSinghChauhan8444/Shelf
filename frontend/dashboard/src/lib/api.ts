@@ -72,3 +72,10 @@ export function regenerateThumbnail(
     body: JSON.stringify({ file_id: fileId }),
   });
 }
+
+export function reprocessPath(path: string): Promise<{ accepted: boolean; job_id: string }> {
+  return request<{ accepted: boolean; job_id: string }>("/api/v1/reprocess", {
+    method: "POST",
+    body: JSON.stringify({ path }),
+  });
+}
