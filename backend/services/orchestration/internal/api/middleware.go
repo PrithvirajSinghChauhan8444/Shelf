@@ -10,12 +10,23 @@ import (
 
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
+	status      int
+	wroteHeader bool
 }
 
 func (r *statusRecorder) WriteHeader(status int) {
-	r.status = status
+	if !r.wroteHeader {
+		r.status = status
+		r.wroteHeader = true
+	}
 	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *statusRecorder) Write(body []byte) (int, error) {
+	if !r.wroteHeader {
+		r.WriteHeader(http.StatusOK)
+	}
+	return r.ResponseWriter.Write(body)
 }
 
 func withRequestLogging(logger *slog.Logger, next http.Handler) http.Handler {
@@ -35,13 +46,20 @@ func withRequestLogging(logger *slog.Logger, next http.Handler) http.Handler {
 func withCORS(allowedOrigins []string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		if origin != "" && slices.Contains(allowedOrigins, origin) {
+		allowed := origin != "" && slices.Contains(allowedOrigins, origin)
+		if origin != "" {
+			w.Header().Add("Vary", "Origin")
+		}
+		if allowed {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
-			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		}
 		if r.Method == http.MethodOptions {
+			if origin != "" && !allowed {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
@@ -51,16 +69,26 @@ func withCORS(allowedOrigins []string, next http.Handler) http.Handler {
 
 func withRecovery(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		defer func() {
 			if recovered := recover(); recovered != nil {
+				if recorder.wroteHeader {
+					logger.Error("panic recovered after headers sent",
+						"error", recovered,
+						"path", r.URL.Path,
+						"status", recorder.status,
+						"stack", string(debug.Stack()),
+					)
+					return
+				}
 				logger.Error("panic recovered",
 					"error", recovered,
 					"path", r.URL.Path,
 					"stack", string(debug.Stack()),
 				)
-				writeError(w, http.StatusInternalServerError, "internal_error", "unexpected server error")
+				writeError(logger, recorder, http.StatusInternalServerError, "internal_error", "unexpected server error")
 			}
 		}()
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(recorder, r)
 	})
 }

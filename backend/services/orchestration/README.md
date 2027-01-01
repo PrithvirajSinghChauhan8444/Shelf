@@ -9,8 +9,8 @@ Owns the public REST API, consumes raw watcher events, decides what they mean, a
 | `cmd/server` | Entry point, HTTP server lifecycle, graceful shutdown |
 | `internal/config` | Environment-driven configuration (`PORT`, `REDIS_URL`, `SQLITE_PATH`, `DATA_DIR`) |
 | `internal/api` | Routes, JSON helpers, CORS, request logging, panic recovery |
-| `internal/events` | Canonical `Event` shape, validation, consumer/handler interfaces |
-| `internal/jobs` | Job kinds, `Dispatcher` interface, scaffold dispatcher |
+| `internal/events` | Canonical `Event` shape and schema validation |
+| `internal/jobs` | Job kinds (`thumbnail`, `metadata`, `embedding`, `duplicate_scan`) and `Job` payload type |
 
 ## Endpoints (scaffold)
 
@@ -19,8 +19,8 @@ Owns the public REST API, consumes raw watcher events, decides what they mean, a
 | `GET` | `/healthz` | `{"status":"ok","service":"orchestration"}` |
 | `GET` | `/api/v1/status` | Service phase/status and configured data directory |
 | `GET` | `/api/v1/files` | Empty list until SQLite indexing is wired up |
-| `GET` | `/api/v1/files/{id}` | JSON 404 envelope |
-| `GET` | `/api/v1/search?q=...` | Echoes query with empty results |
+| `GET` | `/api/v1/files/{id}` | Validates positive integer `id` (`400 invalid_file_id`); otherwise JSON `404 file_not_found` envelope |
+| `GET` | `/api/v1/search?q=...` | Validates required `q`, optional `mode` (`hybrid\|text\|semantic`), and optional `limit` (`1..=100`); echoes trimmed query with empty results |
 
 ## Run
 
@@ -31,7 +31,7 @@ go vet ./...
 go run ./cmd/server
 ```
 
-Environment variables: `PORT` (default `8080`), `REDIS_URL` (default `redis://127.0.0.1:6379`), `SQLITE_PATH`, `DATA_DIR`.
+Environment variables: `PORT` (default `7100`, validated integer `1..=65535`), `REDIS_URL` (default `redis://127.0.0.1:6379`), `SQLITE_PATH`, `DATA_DIR`.
 
 ## Next milestones
 

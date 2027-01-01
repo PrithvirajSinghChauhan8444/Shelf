@@ -12,14 +12,17 @@ import (
 
 	"github.com/PrithvirajSinghChauhan8444/Shelf/backend/services/orchestration/internal/api"
 	"github.com/PrithvirajSinghChauhan8444/Shelf/backend/services/orchestration/internal/config"
-	"github.com/PrithvirajSinghChauhan8444/Shelf/backend/services/orchestration/internal/jobs"
 )
 
 func main() {
-	cfg := config.Load()
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	cfg, err := config.Load()
+	if err != nil {
+		logger.Error("invalid configuration", "error", err)
+		os.Exit(1)
+	}
 
-	handler := api.NewServer(cfg, logger, jobs.NoopDispatcher{})
+	handler := api.NewServer(cfg, logger)
 	server := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           handler,
