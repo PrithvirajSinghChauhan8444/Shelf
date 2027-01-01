@@ -17,7 +17,7 @@ The full product definition and architectural decisions live in [`docs/Shelf/Pla
 | Metadata & thumbnails | `backend/services/metadata-and-thumbnails` | Rust | Extract metadata, generate thumbnails, detect duplicates, manage thumbnail cache |
 | Orchestration | `backend/services/orchestration` | Go | REST API, event consumption, decision-making, job dispatch, scheduling |
 | AI pipeline | `backend/services/retrieval-and-generation` | Python | Embeddings, retrieval, generation, curation, voice (STT/TTS) and model providers |
-| Dashboard | `frontend/dashboard` | TypeScript + React (Vite) | Web UI: search, file browser, file details, curation, trash |
+| Dashboard | `frontend/dashboard` | TypeScript + React (Vite) | Web UI: search, file browser, file details, manage (curation & trash) |
 | Shared contracts | `backend/shared/data-contracts` | SQL / JSON / Markdown | SQLite schema, Redis Streams event schema, REST API contract |
 
 Services communicate over **REST/HTTP + JSON** for request/response and **Redis Streams** for fire-and-continue events (see `TechTalk.md`).
@@ -56,13 +56,13 @@ Shelf/
 # 1. Verify toolchains and build the backend scaffolds
 backend/scripts/dev-bootstrap.sh
 
-# 2. Start the Go orchestration API (default :8080)
+# 2. Start the Go orchestration API (default :7100)
 cd backend/services/orchestration && go run ./cmd/server
 
-# 3. Start the Python retrieval service (default :8100)
+# 3. Start the Python retrieval service (default :7200)
 cd backend/services/retrieval-and-generation && python3 -m app
 
-# 4. Start the dashboard (default :5173, proxies /api to :8080)
+# 4. Start the dashboard (default :7300, proxies /api to :7100)
 cd frontend/dashboard && npm install && npm run dev
 ```
 

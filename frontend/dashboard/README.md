@@ -7,12 +7,12 @@ React + TypeScript + Vite web dashboard for browsing, searching, and managing yo
 ```bash
 cd frontend/dashboard
 npm install
-npm run dev      # http://localhost:5173
+npm run dev      # http://localhost:7300
 npm run build    # typecheck + production bundle in dist/
 npm run preview
 ```
 
-The dev server proxies `/api` and `/healthz` to `http://127.0.0.1:8080`. Override the API origin with `VITE_API_BASE_URL` if needed.
+The dev server proxies `/api` and `/healthz` to `http://127.0.0.1:7100`. Override the API origin with `VITE_API_BASE_URL` if needed.
 
 ## Layout
 

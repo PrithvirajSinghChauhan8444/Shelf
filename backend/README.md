@@ -8,8 +8,8 @@ Backend services for Shelf, organised by the language and responsibility decisio
 | --- | --- | --- | --- | --- |
 | File monitoring | `services/file-monitoring` | Rust (Cargo workspace member) | — (CLI / stream producer) | Reconciling walk, BLAKE3 hashing, event types, pending-deletion table |
 | Metadata & thumbnails | `services/metadata-and-thumbnails` | Rust (Cargo workspace member) | — (worker called by orchestrator) | Cache planning, file classification, basic metadata, duplicate grouping |
-| Orchestration | `services/orchestration` | Go | `8080` | HTTP API with health/status/files/search scaffold, CORS, logging, recovery |
-| Retrieval & generation | `services/retrieval-and-generation` | Python | `8100` | Runnable HTTP service, provider interface, contracts, stubbed AI endpoints |
+| Orchestration | `services/orchestration` | Go | `7100` | HTTP API with health/status/files/search scaffold, CORS, logging, recovery |
+| Retrieval & generation | `services/retrieval-and-generation` | Python | `7200` | Runnable HTTP service, provider interface, contracts, stubbed AI endpoints |
 
 The two Rust crates share the Cargo workspace in `backend/Cargo.toml`.
 

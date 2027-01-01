@@ -2,7 +2,7 @@
 
 The Go orchestration service is the only HTTP API the dashboard calls. All payloads are JSON (`Content-Type: application/json; charset=utf-8`). Timestamps are RFC 3339 UTC strings.
 
-Allowed browser origins in development: `http://localhost:5173`, `http://127.0.0.1:5173`.
+Allowed browser origins in development: `http://localhost:7300`, `http://127.0.0.1:7300`.
 
 ## Error envelope
 
