@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PIXEL_DELETE_DEFAULT_RESTORE_MS } from "./pixelDelete";
 
 export const PENDING_DELETE_DURATION_MS = 6000;
+export const PENDING_DELETE_RESTORE_MS = PIXEL_DELETE_DEFAULT_RESTORE_MS;
 
 export interface PendingDeleteEntry {
   kind: "file" | "folder";
   id: number | string;
   startedAt: number;
   durationMs: number;
+  restoring?: boolean;
+  restoreStartedAt?: number;
+  restoreDurationMs?: number;
 }
 
 interface UsePendingDeletesOptions {
@@ -17,7 +22,8 @@ interface UsePendingDeletesOptions {
 
 /**
  * Manages timed soft-delete grace windows for files and folders.
- * Allows instant cancellation (Undo) before the animation completes.
+ * Undo holds the entry briefly in a restoring state while the pixel mosaic
+ * rapidly resolves back to high resolution, then clears it.
  */
 export function usePendingDeletes({
   durationMs = PENDING_DELETE_DURATION_MS,
@@ -80,12 +86,32 @@ export function usePendingDeletes({
       window.clearTimeout(timerId);
       fileTimersRef.current.delete(fileId);
     }
+
+    const restoreStartedAt = Date.now();
     setPendingFiles((prev) => {
-      if (!(fileId in prev)) return prev;
-      const next = { ...prev };
-      delete next[fileId];
-      return next;
+      const current = prev[fileId];
+      if (!current || current.restoring) return prev;
+      return {
+        ...prev,
+        [fileId]: {
+          ...current,
+          restoring: true,
+          restoreStartedAt,
+          restoreDurationMs: PENDING_DELETE_RESTORE_MS,
+        },
+      };
     });
+
+    const restoreTimerId = window.setTimeout(() => {
+      fileTimersRef.current.delete(fileId);
+      setPendingFiles((prev) => {
+        if (!(fileId in prev)) return prev;
+        const next = { ...prev };
+        delete next[fileId];
+        return next;
+      });
+    }, PENDING_DELETE_RESTORE_MS);
+    fileTimersRef.current.set(fileId, restoreTimerId);
   }, []);
 
   const scheduleFolderDelete = useCallback(
@@ -122,12 +148,32 @@ export function usePendingDeletes({
       window.clearTimeout(timerId);
       folderTimersRef.current.delete(folderId);
     }
+
+    const restoreStartedAt = Date.now();
     setPendingFolders((prev) => {
-      if (!(folderId in prev)) return prev;
-      const next = { ...prev };
-      delete next[folderId];
-      return next;
+      const current = prev[folderId];
+      if (!current || current.restoring) return prev;
+      return {
+        ...prev,
+        [folderId]: {
+          ...current,
+          restoring: true,
+          restoreStartedAt,
+          restoreDurationMs: PENDING_DELETE_RESTORE_MS,
+        },
+      };
     });
+
+    const restoreTimerId = window.setTimeout(() => {
+      folderTimersRef.current.delete(folderId);
+      setPendingFolders((prev) => {
+        if (!(folderId in prev)) return prev;
+        const next = { ...prev };
+        delete next[folderId];
+        return next;
+      });
+    }, PENDING_DELETE_RESTORE_MS);
+    folderTimersRef.current.set(folderId, restoreTimerId);
   }, []);
 
   return {
