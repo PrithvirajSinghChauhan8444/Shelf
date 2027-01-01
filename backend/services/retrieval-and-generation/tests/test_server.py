@@ -1,3 +1,4 @@
+import http.client
 import json
 import threading
 import unittest
@@ -5,7 +6,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from app.config import Settings
-from app.server import create_server
+from app.server import MAX_REQUEST_BODY_BYTES, create_server
 
 
 class ServerTests(unittest.TestCase):
@@ -37,6 +38,20 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(payload["provider"]["name"], "local")
         self.assertIn("lancedb_path", payload["retrieval"])
 
+    def _post_raw(self, path: str, headers: dict[str, str], body: bytes = b"") -> tuple[int, dict]:
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            connection.putrequest("POST", path)
+            for name, header_value in headers.items():
+                connection.putheader(name, header_value)
+            connection.endheaders()
+            if body:
+                connection.send(body)
+            response = connection.getresponse()
+            return response.status, json.loads(response.read())
+        finally:
+            connection.close()
+
     def test_scaffolded_post_endpoint_returns_501(self) -> None:
         request = Request(
             self._url("/v1/search"),
@@ -51,7 +66,57 @@ class ServerTests(unittest.TestCase):
             payload = json.loads(caught.exception.read())
         finally:
             caught.exception.close()
+        self.assertEqual(set(payload.keys()), {"error"})
+        self.assertEqual(set(payload["error"].keys()), {"code", "message"})
         self.assertEqual(payload["error"]["code"], "not_implemented")
+
+    def test_post_non_numeric_content_length_returns_400(self) -> None:
+        status, payload = self._post_raw("/v1/search", {"Content-Length": "abc"})
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"]["code"], "invalid_content_length")
+
+    def test_post_negative_content_length_returns_400(self) -> None:
+        status, payload = self._post_raw("/v1/search", {"Content-Length": "-1"})
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"]["code"], "invalid_content_length")
+
+    def test_post_oversized_content_length_returns_413(self) -> None:
+        status, payload = self._post_raw(
+            "/v1/search",
+            {"Content-Length": str(MAX_REQUEST_BODY_BYTES + 1)},
+        )
+        self.assertEqual(status, 413)
+        self.assertEqual(payload["error"]["code"], "payload_too_large")
+
+    def test_post_unknown_path_with_invalid_json_returns_404(self) -> None:
+        body = b"{invalid json"
+        status, payload = self._post_raw(
+            "/nope",
+            {"Content-Type": "application/json", "Content-Length": str(len(body))},
+            body=body,
+        )
+        self.assertEqual(status, 404)
+        self.assertEqual(payload["error"]["code"], "not_found")
+
+    def test_post_invalid_json_returns_400(self) -> None:
+        body = b"{invalid json"
+        status, payload = self._post_raw(
+            "/v1/search",
+            {"Content-Type": "application/json", "Content-Length": str(len(body))},
+            body=body,
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"]["code"], "invalid_json")
+
+    def test_post_invalid_utf8_returns_400(self) -> None:
+        body = b"\xff\xfe"
+        status, payload = self._post_raw(
+            "/v1/search",
+            {"Content-Type": "application/json", "Content-Length": str(len(body))},
+            body=body,
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"]["code"], "invalid_json")
 
     def test_unknown_path_returns_404(self) -> None:
         with self.assertRaises(HTTPError) as caught:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -51,8 +51,3 @@ class GenerationRequest:
 class GenerationResponse:
     answer: str
     citations: list[str] = field(default_factory=list)
-
-
-def to_dict(value: object) -> dict:
-    """Serialize a contract dataclass to a JSON-ready dictionary."""
-    return asdict(value)  # type: ignore[arg-type]

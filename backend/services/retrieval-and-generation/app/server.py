@@ -9,11 +9,20 @@ from urllib.parse import urlparse
 
 from . import __version__
 from .config import Settings
-from .embedding import EmbeddingService
-from .generation import CurationService, GenerationService
 from .providers import create_provider
 from .retrieval import RetrievalService
-from .voice import VoiceService
+
+MAX_REQUEST_BODY_BYTES = 1 * 1024 * 1024
+_POST_ROUTES = frozenset(
+    {
+        "/v1/embed",
+        "/v1/search",
+        "/v1/generate",
+        "/v1/curate",
+        "/v1/voice/transcribe",
+        "/v1/voice/synthesize",
+    }
+)
 
 
 class AppState:
@@ -22,11 +31,7 @@ class AppState:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.provider = create_provider(settings.provider)
-        self.embeddings = EmbeddingService(self.provider)
         self.retrieval = RetrievalService(settings.sqlite_path, settings.lancedb_path)
-        self.generation = GenerationService(self.provider)
-        self.curation = CurationService(self.provider)
-        self.voice = VoiceService(self.provider)
 
     def status(self) -> dict:
         return {
@@ -51,23 +56,60 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(body)
 
+        def _send_error(self, status: HTTPStatus, code: str, message: str) -> None:
+            self._send_json(status, {"error": {"code": code, "message": message}})
+
         def _not_found(self) -> None:
-            self._send_json(
+            self._send_error(
                 HTTPStatus.NOT_FOUND,
-                {"error": {"code": "not_found", "message": f"unknown path {urlparse(self.path).path}"}},
+                "not_found",
+                f"unknown path {urlparse(self.path).path}",
             )
 
-        def _not_implemented(self, payload: dict) -> None:
-            self._send_json(
+        def _not_implemented(self) -> None:
+            self._send_error(
                 HTTPStatus.NOT_IMPLEMENTED,
-                {
-                    "error": {
-                        "code": "not_implemented",
-                        "message": "endpoint scaffolded; implementation arrives in the next milestone",
-                    },
-                    "request": payload,
-                },
+                "not_implemented",
+                "endpoint scaffolded; implementation arrives in the next milestone",
             )
+
+        def _parse_content_length(self) -> int | None:
+            raw_length = self.headers.get("Content-Length") or "0"
+            try:
+                length = int(raw_length)
+            except ValueError:
+                length = -1
+            if length < 0:
+                self._send_error(
+                    HTTPStatus.BAD_REQUEST,
+                    "invalid_content_length",
+                    "Content-Length must be a non-negative integer",
+                )
+                return None
+            return length
+
+        def _read_json_body(self) -> bool:
+            length = self._parse_content_length()
+            if length is None:
+                return False
+            if length > MAX_REQUEST_BODY_BYTES:
+                self._send_error(
+                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                    "payload_too_large",
+                    f"request body exceeds maximum of {MAX_REQUEST_BODY_BYTES} bytes",
+                )
+                return False
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            try:
+                json.loads(raw.decode("utf-8") or "{}")
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                self._send_error(
+                    HTTPStatus.BAD_REQUEST,
+                    "invalid_json",
+                    "request body must be valid JSON",
+                )
+                return False
+            return True
 
         def do_GET(self) -> None:  # noqa: N802 - stdlib naming
             path = urlparse(self.path).path
@@ -83,31 +125,12 @@ def make_handler(state: AppState) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:  # noqa: N802 - stdlib naming
             path = urlparse(self.path).path
-            length = int(self.headers.get("Content-Length", "0") or "0")
-            raw = self.rfile.read(length) if length > 0 else b"{}"
-            try:
-                payload = json.loads(raw.decode("utf-8") or "{}")
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                self._send_json(
-                    HTTPStatus.BAD_REQUEST,
-                    {"error": {"code": "invalid_json", "message": "request body must be valid JSON"}},
-                )
-                return
-
-            if path in {
-                "/v1/embed",
-                "/v1/search",
-                "/v1/generate",
-                "/v1/curate",
-                "/v1/voice/transcribe",
-                "/v1/voice/synthesize",
-            }:
-                self._not_implemented(payload)
-            else:
+            if path not in _POST_ROUTES:
                 self._not_found()
-
-        def log_message(self, fmt: str, *args: object) -> None:
-            super().log_message(fmt, *args)
+                return
+            if not self._read_json_body():
+                return
+            self._not_implemented()
 
     return Handler
 
