@@ -1,11 +1,14 @@
+import { gsap } from "gsap";
 import { useEffect, useRef } from "react";
 import type { HomeBackdropScene } from "../../types";
 import { type Ripple, type SceneFrameState } from "./asciiScenes/asciiSceneTypes";
 import { renderBotanicalScene } from "./asciiScenes/sceneBotanical";
-import { renderCreativeMorphScene } from "./asciiScenes/sceneCreativeMorph";
 import { renderFallingLeavesScene } from "./asciiScenes/sceneFallingLeaves";
+import { renderForestScene } from "./asciiScenes/sceneForest";
 import { renderKoiPondScene } from "./asciiScenes/sceneKoiPond";
-import { renderParticleSilkScene } from "./asciiScenes/sceneParticleSilk";
+import { renderLandscapeScene } from "./asciiScenes/sceneLandscape";
+import { renderSpaceScene } from "./asciiScenes/sceneSpace";
+import { renderVillageScene } from "./asciiScenes/sceneVillage";
 
 interface AsciiShelfBackdropProps {
   visible: boolean;
@@ -21,9 +24,11 @@ const SCENE_RENDERERS: Record<
   (state: SceneFrameState) => void
 > = {
   koi_pond: renderKoiPondScene,
-  creative_morph: renderCreativeMorphScene,
+  forest: renderForestScene,
   falling_leaves: renderFallingLeavesScene,
-  particle_silk: renderParticleSilkScene,
+  landscape: renderLandscapeScene,
+  village: renderVillageScene,
+  space: renderSpaceScene,
   botanical: renderBotanicalScene,
 };
 
@@ -68,7 +73,7 @@ export function AsciiShelfBackdrop({
     let height = 0;
     let dpr = 1;
     let theme = resolveTheme();
-    let rafId: number | null = null;
+    let tickerActive = false;
     let isTabVisible = !document.hidden;
     let lastAmbientRipple = -2;
     const startedAt = performance.now();
@@ -120,21 +125,30 @@ export function AsciiShelfBackdrop({
       });
     };
 
-    const tick = (nowMs: number) => {
+    const tick = () => {
       if (!isTabVisible) {
-        rafId = null;
+        stopTicker();
         return;
       }
-      drawFrame(nowMs);
-      rafId = window.requestAnimationFrame(tick);
+      drawFrame(performance.now());
+    };
+
+    const startTicker = () => {
+      if (tickerActive || !isTabVisible) return;
+      tickerActive = true;
+      gsap.ticker.add(tick);
+    };
+
+    const stopTicker = () => {
+      if (!tickerActive) return;
+      tickerActive = false;
+      gsap.ticker.remove(tick);
     };
 
     const start = () => {
       drawFrame(performance.now());
       if (reducedMotion) return;
-      if (rafId === null && isTabVisible) {
-        rafId = window.requestAnimationFrame(tick);
-      }
+      startTicker();
     };
 
     measure();
@@ -157,7 +171,11 @@ export function AsciiShelfBackdrop({
 
     const onVisibility = () => {
       isTabVisible = !document.hidden;
-      if (isTabVisible) start();
+      if (isTabVisible) {
+        start();
+      } else {
+        stopTicker();
+      }
     };
     document.addEventListener("visibilitychange", onVisibility);
 
@@ -191,7 +209,7 @@ export function AsciiShelfBackdrop({
     }
 
     return () => {
-      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      stopTicker();
       resizeObserver.disconnect();
       themeObserver.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);

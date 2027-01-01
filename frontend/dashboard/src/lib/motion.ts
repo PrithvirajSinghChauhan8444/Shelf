@@ -43,6 +43,20 @@ export const SPRING_PEEK: Transition = {
   duration: 0.56,
 };
 
+/** Smooth hover-popup open (critically damped, no rubbery overshoot). */
+export const SPRING_POPOVER: Transition = {
+  type: "spring",
+  bounce: 0,
+  duration: 0.42,
+};
+
+/** Smooth hover-popup close/retract. */
+export const SPRING_POPOVER_EXIT: Transition = {
+  type: "spring",
+  bounce: 0,
+  duration: 0.32,
+};
+
 /** Critically damped surface expansion from pop-up rect to full stage bounds. */
 export const SPRING_MORPH: Transition = {
   type: "spring",
@@ -50,11 +64,10 @@ export const SPRING_MORPH: Transition = {
   duration: 0.68,
 };
 
-export const NAV_HOVER_OPEN_DELAY_MS = 95;
+export const HOVER_INTENT_DWELL_MS = 110;
+export const HOVER_INTENT_MOVE_TOLERANCE_PX = 6;
 export const NAV_HOVER_CLOSE_DELAY_MS = 140;
 
-/** Reveal threshold for secondary chrome tied to a page morph transition. */
-export const PINNED_SESSIONS_REVEAL_PROGRESS = 0.8;
 
 export interface MorphRect {
   left: number;
@@ -131,11 +144,13 @@ export function rubberband(overshoot: number, dimension: number, constant = 0.55
   return (overshoot * safeDim * constant) / (safeDim + constant * Math.abs(overshoot));
 }
 
+export const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+
 export function prefersReducedMotion(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
     return false;
   }
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return window.matchMedia(REDUCED_MOTION_QUERY).matches;
 }
 
 export function springOrInstant(spring: Transition): Transition {

@@ -39,10 +39,10 @@ export const HOME_BACKDROP_SCENES: SceneMeta[] = [
     accent: "#df6832",
   },
   {
-    id: "creative_morph",
-    title: "Morphing Waves",
-    desc: "Large pixel-dithered wave forms that dissolve and re-form smoothly.",
-    accent: "#a2a8b8",
+    id: "forest",
+    title: "Misty Forest",
+    desc: "Layered pines & birches with drifting mist, a stag silhouette & warm fireflies.",
+    accent: "#2f8f6e",
   },
   {
     id: "falling_leaves",
@@ -51,10 +51,22 @@ export const HOME_BACKDROP_SCENES: SceneMeta[] = [
     accent: "#d96a38",
   },
   {
-    id: "particle_silk",
-    title: "3D Silk Surface",
-    desc: "Large undulating perspective wave sheet with rising micro-sparks.",
-    accent: "#28c2be",
+    id: "landscape",
+    title: "Alpine Lake",
+    desc: "Faceted snow-capped peaks mirrored in a calm lake with a lantern skiff.",
+    accent: "#6e9bd1",
+  },
+  {
+    id: "village",
+    title: "Hillside Village",
+    desc: "Terracotta cottages, bell tower, cypresses & drifting chimney smoke at dusk.",
+    accent: "#d97a4a",
+  },
+  {
+    id: "space",
+    title: "Starlit Observatory",
+    desc: "Crescent moon, constellations, meteors & a hillside observatory tracking the sky.",
+    accent: "#8aa4ff",
   },
   {
     id: "botanical",
@@ -70,7 +82,14 @@ export const HOME_BACKDROP_SCENES: SceneMeta[] = [
   },
 ];
 
-const STORAGE_KEY = "shelf_home_backdrop_v3";
+const STORAGE_KEY = "shelf_home_backdrop_v5";
+const LEGACY_STORAGE_KEYS = ["shelf_home_backdrop_v4", "shelf_home_backdrop_v3"];
+const LEGACY_SCENE_MAP: Record<string, HomeBackdropScene> = {
+  creative_morph: "forest",
+  particle_silk: "landscape",
+  origami_cranes: "forest",
+  floating_lanterns: "village",
+};
 
 export function readBackdropScene(): HomeBackdropScene {
   if (typeof window === "undefined") return "koi_pond";
@@ -78,6 +97,14 @@ export function readBackdropScene(): HomeBackdropScene {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (HOME_BACKDROP_SCENES.some((item) => item.id === raw)) {
       return raw as HomeBackdropScene;
+    }
+    for (const key of LEGACY_STORAGE_KEYS) {
+      const legacy = window.localStorage.getItem(key);
+      if (!legacy) continue;
+      if (HOME_BACKDROP_SCENES.some((item) => item.id === legacy)) {
+        return legacy as HomeBackdropScene;
+      }
+      if (LEGACY_SCENE_MAP[legacy]) return LEGACY_SCENE_MAP[legacy];
     }
   } catch {
     // Ignore storage access errors in restricted contexts.

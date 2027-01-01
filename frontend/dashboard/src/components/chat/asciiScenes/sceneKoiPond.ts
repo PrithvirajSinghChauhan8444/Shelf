@@ -6,70 +6,15 @@ import {
   type Rgb,
   type SceneFrameState,
 } from "./asciiSceneTypes";
-
-interface SpinePoint {
-  x: number;
-  y: number;
-}
-
-type KoiVariety = "kohaku" | "yamabuki" | "asagi" | "sakura" | "utsuri";
-
-interface VarietyPalette {
-  base: Rgb;
-  baseShade: Rgb;
-  patchA: Rgb;
-  patchADeep: Rgb;
-  patchB: Rgb;
-  fin: Rgb;
-}
-
-const VARIETIES: Record<KoiVariety, VarietyPalette> = {
-  // Classic vermilion & pearl white Kohaku
-  kohaku: {
-    base: { r: 242, g: 244, b: 248 },
-    baseShade: { r: 168, g: 174, b: 186 },
-    patchA: { r: 234, g: 94, b: 36 },
-    patchADeep: { r: 186, g: 62, b: 20 },
-    patchB: { r: 234, g: 94, b: 36 },
-    fin: { r: 214, g: 218, b: 226 },
-  },
-  // Molten gold & warm honey Yamabuki Ogon
-  yamabuki: {
-    base: { r: 244, g: 192, b: 56 },
-    baseShade: { r: 186, g: 122, b: 22 },
-    patchA: { r: 254, g: 232, b: 138 },
-    patchADeep: { r: 216, g: 148, b: 32 },
-    patchB: { r: 172, g: 94, b: 18 },
-    fin: { r: 248, g: 224, b: 152 },
-  },
-  // Cool cobalt-blue & silver Asagi
-  asagi: {
-    base: { r: 216, g: 228, b: 246 },
-    baseShade: { r: 134, g: 152, b: 186 },
-    patchA: { r: 62, g: 126, b: 242 },
-    patchADeep: { r: 34, g: 78, b: 184 },
-    patchB: { r: 28, g: 46, b: 88 },
-    fin: { r: 172, g: 204, b: 246 },
-  },
-  // Soft blossom rose & ivory Sakura Koi
-  sakura: {
-    base: { r: 246, g: 238, b: 242 },
-    baseShade: { r: 186, g: 162, b: 176 },
-    patchA: { r: 236, g: 112, b: 156 },
-    patchADeep: { r: 190, g: 68, b: 112 },
-    patchB: { r: 164, g: 62, b: 102 },
-    fin: { r: 248, g: 204, b: 222 },
-  },
-  // Crisp pearl & deep charcoal-sumi Shiro Utsuri
-  utsuri: {
-    base: { r: 234, g: 238, b: 244 },
-    baseShade: { r: 152, g: 158, b: 170 },
-    patchA: { r: 34, g: 38, b: 46 },
-    patchADeep: { r: 18, g: 20, b: 26 },
-    patchB: { r: 58, g: 116, b: 104 },
-    fin: { r: 188, g: 196, b: 208 },
-  },
-};
+import {
+  KOI_SEGMENTS as SEGMENTS,
+  VARIETIES,
+  resolveKoiBodyTone,
+  resolveKoiFinTone,
+  sampleKoiHit,
+  type KoiVariety,
+  type SpinePoint,
+} from "./koiFishDesign";
 
 interface SimKoi {
   x: number;
@@ -143,8 +88,6 @@ const RIVER_STONES: RiverStone[] = [
   { nx: 0.44, ny: 0.86, rx: 38, ry: 24, angle: 0.2, tone: 0.25 },
   { nx: 0.56, ny: 0.12, rx: 34, ry: 22, angle: -0.5, tone: 0.4 },
 ];
-
-const SEGMENTS = 16;
 
 function createKoiSchool(width: number, height: number, compact: boolean): SimKoi[] {
   const scale = compact ? 0.42 : Math.min(1.14, Math.max(0.78, width / 1400));
@@ -222,18 +165,6 @@ function wrapAngle(a: number): number {
   while (out > Math.PI) out -= Math.PI * 2;
   while (out < -Math.PI) out += Math.PI * 2;
   return out;
-}
-
-function koiHalfWidth(u: number, maxW: number): number {
-  if (u < 0 || u > 1) return 0;
-  if (u < 0.14) return maxW * 0.84 * Math.sin((u / 0.14) * (Math.PI * 0.5));
-  if (u < 0.32) return maxW * (0.84 + 0.16 * Math.sin(((u - 0.14) / 0.18) * (Math.PI * 0.5)));
-  if (u < 0.74) {
-    const k = (u - 0.32) / 0.42;
-    return maxW * (1 - Math.pow(k, 1.15) * 0.74);
-  }
-  const k = (u - 0.74) / 0.26;
-  return maxW * (0.26 + Math.sin(k * Math.PI * 0.76) * 0.62);
 }
 
 /**
@@ -376,71 +307,6 @@ function stepSimulation(sim: PondSim, state: SceneFrameState): void {
       prevAngle = segAngle;
     }
   }
-}
-
-function sampleSpine(
-  px: number,
-  py: number,
-  spine: SpinePoint[],
-  maxW: number,
-  t: number,
-  koi: SimKoi,
-  shOffX = 0,
-  shOffY = 0,
-): { dist: number; u: number; signedLat: number; halfW: number; isFin: boolean; isTail: boolean } | null {
-  let bestD2 = Infinity;
-  let bestU = 0;
-  let bestLat = 0;
-
-  for (let i = 0; i < spine.length - 1; i += 1) {
-    const a = spine[i];
-    const b = spine[i + 1];
-    const ax = a.x + shOffX;
-    const ay = a.y + shOffY;
-    const bx = b.x + shOffX;
-    const by = b.y + shOffY;
-    const abx = bx - ax;
-    const aby = by - ay;
-    const len2 = abx * abx + aby * aby || 1;
-    const segT = Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / len2));
-    const projX = ax + abx * segT;
-    const projY = ay + aby * segT;
-    const dx = px - projX;
-    const dy = py - projY;
-    const d2 = dx * dx + dy * dy;
-    if (d2 < bestD2) {
-      bestD2 = d2;
-      bestU = (i + segT) / (spine.length - 1);
-      const cross = abx * dy - aby * dx;
-      bestLat = Math.sqrt(d2) * (cross >= 0 ? 1 : -1);
-    }
-  }
-
-  const absLat = Math.abs(bestLat);
-  const halfW = koiHalfWidth(bestU, maxW);
-  if (absLat <= halfW) {
-    // Clean forked crescent tail notch instead of drawing a gray halo inside it.
-    if (bestU > 0.88 && absLat < ((bestU - 0.88) / 0.12) * halfW * 0.46) {
-      return null;
-    }
-    return { dist: absLat - halfW, u: bestU, signedLat: bestLat, halfW, isFin: false, isTail: bestU > 0.74 };
-  }
-
-  if (bestU > 0.19 && bestU < 0.36) {
-    const finU = (bestU - 0.19) / 0.17;
-    const flutter = Math.sin(t * koi.swimFreq * 1.15 + koi.seed) * 2.2;
-    const reach = halfW + Math.sin(finU * Math.PI) * (maxW * 0.68 + flutter);
-    if (absLat <= reach) {
-      return { dist: 0, u: bestU, signedLat: bestLat, halfW, isFin: true, isTail: false };
-    }
-  }
-
-  const edgeDist = absLat - halfW;
-  if (bestU > 0.01 && bestU < 0.99 && edgeDist > 0 && edgeDist < maxW * 0.48) {
-    return { dist: edgeDist, u: bestU, signedLat: bestLat, halfW, isFin: false, isTail: bestU > 0.74 };
-  }
-
-  return null;
 }
 
 function getKoiBounds(spine: SpinePoint[], pad: number) {
@@ -710,7 +576,7 @@ export function renderKoiPondScene(state: SceneFrameState): void {
       const py = gy * cell + cell * 0.5;
       for (let gx = minGx; gx <= maxGx; gx += 1) {
         const px = gx * cell + cell * 0.5;
-        const hit = sampleSpine(px, py, koi.spine, koi.width, t, koi, shX, shY);
+        const hit = sampleKoiHit(px, py, koi, t, shX, shY);
         if (hit && hit.dist <= 0) {
           uCtx.fillRect(px - tile * 0.5, py - tile * 0.5, tile, tile);
         }
@@ -718,7 +584,7 @@ export function renderKoiPondScene(state: SceneFrameState): void {
     }
   }
 
-  // Submerged Layer B: high-resolution multi-color koi bodies
+  // Submerged Layer B: high-resolution multi-color koi bodies, fins & tail fans
   for (const koi of sim.koi) {
     const pal = VARIETIES[koi.variety];
     const haloRange = koi.width * 0.48;
@@ -732,14 +598,11 @@ export function renderKoiPondScene(state: SceneFrameState): void {
       const py = gy * cell + cell * 0.5;
       for (let gx = minGx; gx <= maxGx; gx += 1) {
         const px = gx * cell + cell * 0.5;
-        const hit = sampleSpine(px, py, koi.spine, koi.width, t, koi);
+        const hit = sampleKoiHit(px, py, koi, t);
         if (!hit) continue;
 
-        const { dist, u, signedLat, halfW, isFin, isTail } = hit;
-        const absLat = Math.abs(signedLat);
-
-        if (dist > 0) {
-          const halo = Math.max(0, 1 - dist / Math.max(haloRange, 1));
+        if (hit.part === "edge") {
+          const halo = Math.max(0, 1 - hit.dist / Math.max(haloRange, 1));
           const ha = halo * halo * (isLight ? 0.14 : 0.24);
           if (ha < 0.025) continue;
           uCtx.fillStyle = isLight
@@ -749,36 +612,17 @@ export function renderKoiPondScene(state: SceneFrameState): void {
           continue;
         }
 
-        if (isFin || (isTail && u > 0.78)) {
-          const fade = Math.max(0.18, 1 - Math.max(0, u - 0.72) * 2.1);
-          const alpha = (isLight ? 0.38 : 0.48) * fade;
-          uCtx.fillStyle = `rgba(${pal.fin.r},${pal.fin.g},${pal.fin.b},${alpha.toFixed(2)})`;
-          uCtx.fillRect(px - tile * 0.5, py - tile * 0.5, tile, tile);
-          continue;
-        }
+        const tone =
+          hit.part === "body"
+            ? resolveKoiBodyTone(koi, pal, hit, isLight)
+            : resolveKoiFinTone(koi, pal, hit, isLight);
+        const grainRange = hit.part === "body" ? 14 : 8;
+        const grain = (hash2d(gx, gy) - 0.5) * grainRange;
+        const r = Math.max(0, Math.min(255, Math.round(tone.color.r + grain)));
+        const g = Math.max(0, Math.min(255, Math.round(tone.color.g + grain)));
+        const bCol = Math.max(0, Math.min(255, Math.round(tone.color.b + grain)));
 
-        const radial = 1 - Math.pow(absLat / Math.max(halfW, 1), 1.85) * 0.45;
-        const p1 = Math.sin(u * 10.6 + koi.seed) * Math.cos((signedLat / Math.max(halfW, 1)) * 2.4 + koi.seed * 0.4);
-        const p2 = Math.cos(u * 16.0 - koi.seed * 1.3) * Math.sin((signedLat / Math.max(halfW, 1)) * 2.9);
-
-        let col = mixRgb(pal.baseShade, pal.base, Math.min(1, radial * 1.12));
-        if (p1 > 0.14) {
-          col = mixRgb(pal.patchADeep, pal.patchA, Math.min(1, radial * 1.08));
-        } else if (p2 > 0.6 && u > 0.16 && u < 0.72) {
-          col = pal.patchB;
-        }
-
-        if (u > 0.05 && u < 0.12 && absLat > halfW * 0.5 && absLat < halfW * 0.84) {
-          col = { r: 20, g: 22, b: 28 };
-        }
-
-        const grain = (hash2d(gx, gy) - 0.5) * 14;
-        const r = Math.max(0, Math.min(255, Math.round(col.r + grain)));
-        const g = Math.max(0, Math.min(255, Math.round(col.g + grain)));
-        const bCol = Math.max(0, Math.min(255, Math.round(col.b + grain)));
-        const alpha = Math.min(0.96, (isLight ? 0.86 : 0.94) * (0.58 + radial * 0.44));
-
-        uCtx.fillStyle = `rgba(${r},${g},${bCol},${alpha.toFixed(2)})`;
+        uCtx.fillStyle = `rgba(${r},${g},${bCol},${tone.alpha.toFixed(2)})`;
         uCtx.fillRect(px - tile * 0.5, py - tile * 0.5, tile, tile);
       }
     }

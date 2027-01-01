@@ -7,9 +7,11 @@ export type ResolvedTheme = "light" | "dark";
 
 export type HomeBackdropScene =
   | "koi_pond"
-  | "creative_morph"
+  | "forest"
   | "falling_leaves"
-  | "particle_silk"
+  | "landscape"
+  | "village"
+  | "space"
   | "botanical"
   | "none";
 
@@ -19,9 +21,29 @@ export type NavRoute =
   | "chat"
   | "timeline"
   | "links"
-  | "curation"
-  | "trash"
-  | "settings";
+  | "manage"
+  | "settings"
+  | "not_found";
+
+export interface BatchItemResult {
+  file_id: number;
+  ok: boolean;
+  error_code?: string;
+  error_reason?: string;
+}
+
+export interface BatchResponse {
+  results: BatchItemResult[];
+  succeeded: number;
+  failed: number;
+}
+
+export interface BatchReportEntry {
+  operation: string;
+  total: number;
+  succeeded: number;
+  failed: BatchItemResult[];
+}
 
 export type DataSourceMode = "live" | "preview";
 
@@ -36,6 +58,9 @@ export interface FileSummary {
   file_type: FileType;
   size_bytes: number;
   thumbnail_url?: string;
+  thumbnail_srcset?: string;
+  thumbnail_width?: number;
+  thumbnail_height?: number;
   captured_at?: string;
   modified_at?: string;
   favorite?: boolean;
@@ -79,6 +104,7 @@ export interface WatchedFolder {
   ignore_patterns?: string[];
   file_types?: FileType[];
   scanning?: boolean;
+  scan_progress?: number;
   source?: "default" | "user";
   children?: WatchedFolder[];
 }
