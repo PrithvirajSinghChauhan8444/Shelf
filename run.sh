@@ -3,11 +3,11 @@
 # needing to cd into frontend/dashboard or backend service directories.
 #
 # Examples:
-#   ./run.sh                 Start all services (orchestration + retrieval + dashboard)
+#   ./run.sh                 Start all services in the foreground with live logs (Ctrl+C stops)
 #   ./run.sh web             Run just the dashboard in the foreground on a free port
 #   ./run.sh stop            Stop all running services
 #   ./run.sh status          Show running services, live URLs, and log paths
-#   ./run.sh restart [name]  Restart all or one service
+#   ./run.sh restart [name]  Restart all or one service in the foreground
 #   ./run.sh logs [name]     Tail service logs (default: dashboard)
 set -euo pipefail
 
@@ -66,16 +66,18 @@ usage() {
 Usage: ./run.sh [command] [service]
 
 Commands:
-  (no args) | start [svc]   Start all services (or one) on free ports
+  (no args) | start [svc]   Run all services (or one) in the foreground with live logs
   web | dashboard           Run the web dashboard in the foreground on a free port
   stop [svc]                Stop all services (or one)
-  restart [svc]             Restart all services (or one)
+  restart [svc]             Restart all services (or one) in the foreground
   status [svc]              Show live URLs, PIDs, and log files
   logs [svc]                Tail logs (default: dashboard)
   help                      Show this message
 
+Press Ctrl+C to stop foreground services.
+
 Services: all (default), orchestration, retrieval, dashboard
-Env overrides: ORCH_PORT (8080), AI_PORT (8100), DASHBOARD_PORT (5173), DASHBOARD_HOST (0.0.0.0)
+Env overrides: ORCH_PORT (7100), AI_PORT (7200), DASHBOARD_PORT (7300), DASHBOARD_HOST (0.0.0.0)
 EOF
 }
 
@@ -88,10 +90,10 @@ case "$cmd" in
       echo "Installing dashboard dependencies..."
       (cd "$DASHBOARD_DIR" && npm install)
     fi
-    preferred_dash="${DASHBOARD_PORT:-5173}"
+    preferred_dash="${DASHBOARD_PORT:-7300}"
     dash_host="${DASHBOARD_HOST:-0.0.0.0}"
     dash_port="$(find_free_port "$preferred_dash" "$dash_host")"
-    orch_port="${ORCH_PORT:-8080}"
+    orch_port="${ORCH_PORT:-7100}"
     if [ -f "$RUN_DIR/orchestration.port" ]; then
       orch_port="$(cat "$RUN_DIR/orchestration.port")"
     fi
@@ -103,7 +105,14 @@ case "$cmd" in
     exec env DASHBOARD_HOST="$dash_host" VITE_DASHBOARD_PORT="$dash_port" ORCH_PORT="$orch_port" ORCH_URL="http://127.0.0.1:$orch_port" \
       ./node_modules/.bin/vite --host "$dash_host" --port "$dash_port" --strictPort
     ;;
-  start|stop|restart|status)
+  start|up)
+    exec "$ORCH_SCRIPT" up "${arg:-all}"
+    ;;
+  restart)
+    "$ORCH_SCRIPT" stop "${arg:-all}"
+    exec "$ORCH_SCRIPT" up "${arg:-all}"
+    ;;
+  stop|status)
     exec "$ORCH_SCRIPT" "$cmd" "${arg:-all}"
     ;;
   logs)

@@ -4,7 +4,7 @@
 # Automatically picks the first available port starting at each service's
 # default (or env override) so Shelf runs cleanly alongside other servers.
 #
-# Usage: service-orchestration.sh <start|stop|restart|status> [service|all]
+# Usage: service-orchestration.sh <up|start|stop|restart|status> [service|all]
 # Services: orchestration, retrieval, dashboard (alias: all)
 set -euo pipefail
 
@@ -16,23 +16,34 @@ ORCH_DIR="$BACKEND_DIR/services/orchestration"
 AI_DIR="$BACKEND_DIR/services/retrieval-and-generation"
 DASHBOARD_DIR="$REPO_DIR/frontend/dashboard"
 
-ORCH_PORT="${ORCH_PORT:-8080}"
-AI_PORT="${AI_PORT:-8100}"
-DASHBOARD_PORT="${DASHBOARD_PORT:-5173}"
+ORCH_PORT="${ORCH_PORT:-7100}"
+AI_PORT="${AI_PORT:-7200}"
+DASHBOARD_PORT="${DASHBOARD_PORT:-7300}"
 DASHBOARD_HOST="${DASHBOARD_HOST:-0.0.0.0}"
 
 ALL_SERVICES=(orchestration retrieval dashboard)
+LAUNCH_MODE="daemon"
+UP_PIDS=()
+UP_SERVICES=()
+UP_CLEANUP_DONE=0
 
 mkdir -p "$RUN_DIR" "$LOG_DIR"
 
 usage() {
   cat <<'EOF'
-Usage: service-orchestration.sh <start|stop|restart|status> [service|all]
+Usage: service-orchestration.sh <up|start|stop|restart|status> [service|all]
+
+Commands:
+  up              Run services in the foreground with live logs (Ctrl+C stops)
+  start           Start services in the background
+  stop            Stop services
+  restart         Restart services in the background
+  status          Show service status
 
 Services:
-  orchestration   Go API server            (preferred port 8080)
-  retrieval       Python AI pipeline       (preferred port 8100)
-  dashboard       React Vite dev server    (preferred port 5173)
+  orchestration   Go API server            (preferred port 7100)
+  retrieval       Python AI pipeline       (preferred port 7200)
+  dashboard       React Vite dev server    (preferred port 7300)
   all             All three services
 
 Ports step upward automatically when a preferred port is already in use.
@@ -119,13 +130,36 @@ is_running() {
   [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
 }
 
+launch_process() {
+  local service="$1"
+  local workdir="$2"
+  shift 2
+  local log
+  log="$(log_file "$service")"
+  local pid
+  if [ "$LAUNCH_MODE" = "foreground" ]; then
+    (cd "$workdir" && exec "$@") > >(tee -a "$log" | sed -u "s/^/[$service] /") 2>&1 &
+    pid=$!
+    UP_PIDS+=("$pid")
+    UP_SERVICES+=("$service")
+  else
+    (cd "$workdir" && exec "$@") >>"$log" 2>&1 &
+    pid=$!
+  fi
+  echo "$pid" >"$(pid_file "$service")"
+}
+
 start_service() {
   local service="$1"
   if is_running "$service"; then
     local running_port
     running_port="$(read_port "$service")"
-    echo "$service is already running${running_port:+ on http://127.0.0.1:$running_port} (pid $(cat "$(pid_file "$service")"))"
-    return 0
+    if [ "$LAUNCH_MODE" = "foreground" ]; then
+      stop_service "$service"
+    else
+      echo "$service is already running${running_port:+ on http://127.0.0.1:$running_port} (pid $(cat "$(pid_file "$service")"))"
+      return 0
+    fi
   fi
 
   case "$service" in
@@ -139,11 +173,7 @@ start_service() {
       fi
       echo "Building orchestration..."
       (cd "$ORCH_DIR" && go build -o "$RUN_DIR/orchestration" ./cmd/server)
-      (
-        cd "$ORCH_DIR"
-        exec env PORT="$port" ALLOWED_ORIGINS="$origins" "$RUN_DIR/orchestration" >>"$(log_file "$service")" 2>&1
-      ) &
-      echo $! >"$(pid_file "$service")"
+      launch_process "$service" "$ORCH_DIR" env PORT="$port" ALLOWED_ORIGINS="$origins" "$RUN_DIR/orchestration"
       echo "$port" >"$(port_file "$service")"
       echo "Started orchestration on http://127.0.0.1:$port (pid $(cat "$(pid_file "$service")"))"
       print_network_urls "$port"
@@ -154,11 +184,7 @@ start_service() {
       if [ "$port" != "$AI_PORT" ]; then
         echo "Note: port $AI_PORT busy; using $port for retrieval"
       fi
-      (
-        cd "$AI_DIR"
-        exec env PORT="$port" python3 -m app >>"$(log_file "$service")" 2>&1
-      ) &
-      echo $! >"$(pid_file "$service")"
+      launch_process "$service" "$AI_DIR" env PORT="$port" python3 -m app
       echo "$port" >"$(port_file "$service")"
       echo "Started retrieval on http://127.0.0.1:$port (pid $(cat "$(pid_file "$service")"))"
       ;;
@@ -174,12 +200,9 @@ start_service() {
       if [ "$port" != "$DASHBOARD_PORT" ]; then
         echo "Note: port $DASHBOARD_PORT busy; using $port for dashboard"
       fi
-      (
-        cd "$DASHBOARD_DIR"
-        exec env DASHBOARD_HOST="$DASHBOARD_HOST" VITE_DASHBOARD_PORT="$port" ORCH_PORT="$orch_active_port" ORCH_URL="http://127.0.0.1:$orch_active_port" \
-          ./node_modules/.bin/vite --host "$DASHBOARD_HOST" --port "$port" --strictPort >>"$(log_file "$service")" 2>&1
-      ) &
-      echo $! >"$(pid_file "$service")"
+      launch_process "$service" "$DASHBOARD_DIR" env DASHBOARD_HOST="$DASHBOARD_HOST" VITE_DASHBOARD_PORT="$port" \
+        ORCH_PORT="$orch_active_port" ORCH_URL="http://127.0.0.1:$orch_active_port" \
+        ./node_modules/.bin/vite --host "$DASHBOARD_HOST" --port "$port" --strictPort
       echo "$port" >"$(port_file "$service")"
       echo "Started dashboard on http://127.0.0.1:$port (bind $DASHBOARD_HOST, API proxy -> :$orch_active_port, pid $(cat "$(pid_file "$service")"))"
       if [ "$DASHBOARD_HOST" = "0.0.0.0" ] || [ "$DASHBOARD_HOST" = "::" ]; then
@@ -218,6 +241,35 @@ stop_service() {
   fi
   rm -f "$file" "$(port_file "$service")"
   echo "Stopped $service (pid $pid)"
+}
+
+cleanup_up() {
+  [ "$UP_CLEANUP_DONE" = 1 ] && return
+  UP_CLEANUP_DONE=1
+  echo
+  echo "Stopping services..."
+  local i pid
+  for (( i=${#UP_PIDS[@]}-1; i>=0; i-- )); do
+    pid="${UP_PIDS[$i]}"
+    kill "$pid" 2>/dev/null || true
+  done
+  for _ in $(seq 1 25); do
+    local still_running=0
+    for pid in "${UP_PIDS[@]}"; do
+      kill -0 "$pid" 2>/dev/null && still_running=1
+    done
+    [ "$still_running" = 0 ] && break
+    sleep 0.2
+  done
+  for (( i=${#UP_PIDS[@]}-1; i>=0; i-- )); do
+    pid="${UP_PIDS[$i]}"
+    if kill -0 "$pid" 2>/dev/null; then
+      kill -9 "$pid" 2>/dev/null || true
+    fi
+    rm -f "$(pid_file "${UP_SERVICES[$i]}")" "$(port_file "${UP_SERVICES[$i]}")"
+  done
+  wait 2>/dev/null || true
+  echo "All services stopped."
 }
 
 status_service() {
@@ -263,6 +315,15 @@ main() {
   done < <(resolve_targets "$target")
 
   case "$action" in
+    up)
+      LAUNCH_MODE="foreground"
+      trap 'cleanup_up; exit 130' INT
+      trap 'cleanup_up; exit 143' TERM
+      for service in "${services[@]}"; do start_service "$service"; done
+      echo
+      echo "Services running with live logs. Press Ctrl+C to stop."
+      wait
+      ;;
     start)
       for service in "${services[@]}"; do start_service "$service"; done
       ;;
