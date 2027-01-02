@@ -8,14 +8,16 @@ Guidance for coding agents working in this repository.
 
 - **File Monitoring (Rust):** `backend/services/file-monitoring/` — OS-level folder watching, BLAKE3 content hashing, rename/move vs. delete resolution (pending-deletion table), and publishing events to Redis Streams (`file.events`).
 - **Metadata & Thumbnails (Rust):** `backend/services/metadata-and-thumbnails/` — File classification, metadata extraction, thumbnail generation, duplicate detection, and filesystem thumbnail cache management (shares the Cargo workspace with `file-monitoring`).
-- **Orchestration & REST API (Go):** `backend/services/orchestration/` — Sole HTTP API server for the dashboard (default `:8080`), Redis Streams consumer, decision-making, job dispatch, and scheduling.
-- **Retrieval & Generation (Python):** `backend/services/retrieval-and-generation/` — Embeddings, hybrid/text/semantic retrieval, answer generation, curation, voice (STT/TTS), and model providers (default `:8100`).
-- **Dashboard (TypeScript + React + Vite):** `frontend/dashboard/` — Web UI for Chat home, Library, Search, Timeline, Smart Links, Curation, Trash, and Settings (default `:5173`, proxies `/api` and `/healthz` to Go orchestration).
+- **Orchestration & REST API (Go):** `backend/services/orchestration/` — Sole HTTP API server for the dashboard (default `:7100`), Redis Streams consumer, decision-making, job dispatch, and scheduling.
+- **Retrieval & Generation (Python):** `backend/services/retrieval-and-generation/` — Embeddings, hybrid/text/semantic retrieval, answer generation, curation, voice (STT/TTS), and model providers (default `:7200`).
+- **Dashboard (TypeScript + React + Vite):** `frontend/dashboard/` — Web UI for Chat home, Library, Search, Timeline, Smart Links, Curation, Trash, and Settings (default `:7300`, proxies `/api` and `/healthz` to Go orchestration).
 - **Shared Contracts (SQL / JSON / Markdown):** `backend/shared/data-contracts/` — Single source of truth for SQLite schema, Redis Streams event schema, and REST API v1 contract.
 
 Communication uses **REST/HTTP + JSON** for request/response and **Redis Streams** (`file.events`) for fire-and-continue events.
 
 See `docs/Shelf/Planning/` (`FeatureList.md`, `TechTalk.md`, `Deep-Dive/Detailed Feature.md`, `Deep-Dive/Folder Structure.md`) for full specifications.
+
+**Project rules (read before deciding or implementing):** [`docs/Shelf/Planning/rules/`](docs/Shelf/Planning/rules/README.md) — general rules, decision-making rules, architecture boundaries, and documentation rules. They are living documents; when older scaffold text conflicts with a rule there, the rules folder wins.
 
 ## 2. Key Directories
 
@@ -42,6 +44,8 @@ See `docs/Shelf/Planning/` (`FeatureList.md`, `TechTalk.md`, `Deep-Dive/Detailed
   - `frontend/FLOWING_DOCK_LENS_EFFECT.md` — Curved capsule dock and shared translucent glass lens spec
   - `frontend/.inspiration/` — Gitignored local inspiration assets (never commit)
 - `docs/Shelf/Planning/` — Product and architecture planning docs (source of truth)
+  - `rules/` — Living project rules (`README.md`, `general.md`, `decision-making.md`, `architecture.md`, `documentation.md`)
+  - `Deep-Dive/Detailed Feature.md` — Feature catalog (`Responsibilities → Working → Output` per feature)
 - `run.sh` — Root runner script for starting, stopping, inspecting, and tailing services on free ports
 - `GIT_COMMIT_GUIDE.md` — Pre-commit checks, exclusions, commit grouping, and timestamp rules
 - `not_comit/changelog/` — Mandatory per-task changelog directory (gitignored / never committed)
@@ -80,11 +84,12 @@ See `docs/Shelf/Planning/` (`FeatureList.md`, `TechTalk.md`, `Deep-Dive/Detailed
 
 ## 4. Architectural Invariants & Conventions
 
-- **Strict Service Ownership:**
-  - **Rust** owns filesystem watching, BLAKE3 content hashing (64-char lowercase hex digests), file identity/rename resolution, metadata extraction, thumbnail generation/caching, and duplicate detection. Do not duplicate BLAKE3 hashing or filesystem scanning in Go or Python.
-  - **Go (`orchestration`)** is the **sole HTTP API** called by the dashboard and owns Redis Streams consumption, decision-making, job dispatch, and scheduling.
-  - **Python (`retrieval-and-generation`)** owns embeddings, LanceDB/vector retrieval, answer generation, curation, voice (STT/TTS), and model provider abstractions.
-  - **Dashboard (`frontend/dashboard`)** communicates only with Go orchestration over `/api/v1/*` and `/healthz` (proxied in Vite dev) and never accesses SQLite, LanceDB, Redis, or provider keys directly.
+- **Strict Service Ownership:** (see [`docs/Shelf/Planning/rules/architecture.md`](docs/Shelf/Planning/rules/architecture.md))
+  - **Rust** owns system-side work: filesystem watching, BLAKE3 content hashing (64-char lowercase hex digests), file identity/rename resolution, technical metadata extraction, thumbnail generation/caching, and duplicate detection. Rust services **never open SQLite**. Do not duplicate BLAKE3 hashing or filesystem scanning in Go or Python.
+  - **Go (`orchestration`)** is the **sole HTTP API** and the **sole writer of `shelf.db`** (metadata/runtime state); it owns Redis Streams consumption, decision-making, job dispatch, maintenance, and scheduling.
+  - **Python (`retrieval-and-generation`)** owns text extraction, chunking, embeddings, LanceDB (vectors + FTS index), retrieval, snippets, answer generation, curation, voice (STT/TTS), and the Ports & Adapters provider layer. Python **never touches `shelf.db`**.
+  - **Dashboard (`frontend/dashboard`)** is a demo communicating only with Go orchestration over `/api/v1/*` and `/healthz` (proxied in Vite dev), never accessing SQLite, LanceDB, Redis, or provider keys directly; it does not drive backend decisions.
+  - **No fallbacks / no hidden decisions:** explicit error codes for every failure; no silent truncation/skipping. Secrets live only in Python `env`/`.env`, never in SQLite or API responses.
 - **Contracts as Single Source of Truth:** Cross-service shapes live in `backend/shared/data-contracts/` (`sqlite/schema.sql`, `events/events.schema.json`, `api/api-contract.md`). Update the contract file in the same change as every affected service and note any migration in the commit message. Keep timestamp conventions consistent (Unix epoch seconds in SQLite; RFC 3339 UTC strings in JSON), file types strictly within `image | video | document | audio | other`, and REST errors in `{"error": {"code": "...", "message": "..."}}`.
 - **Strict Unidirectional Boundaries & Dependency Inversion:** Lower/shared layers must never import higher layers or service-specific internals. Internal Go packages (`internal/api`, `internal/events`, `internal/jobs`, `internal/config`) must depend on narrow consumer-owned interfaces wired in `cmd/server/main.go`. Frontend `src/lib/` pure modules (especially `appRoutes.ts`) must stay free of React and DOM side effects so they run directly under Node's test runner (`node --test`).
 - **No Language Mixing or Script Leakage:** Keep Rust code in Rust crates, Go code in `backend/services/orchestration/`, Python code in `backend/services/retrieval-and-generation/app/` (and tests in `tests/`), and shell/dev scripts in `backend/scripts/` or root `run.sh`. Never drop ad-hoc CLI/benchmark scripts or stray logs inside production `src/` or `app/` packages.
