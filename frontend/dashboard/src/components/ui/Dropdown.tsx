@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { glassPanelVariants } from "../../lib/motion";
+import { useOverlayLayer } from "../../lib/useOverlayLayer";
 
 export interface DropdownOption<T extends string> {
   value: T;
@@ -38,6 +39,17 @@ export function Dropdown<T extends string>({
     width: 176,
   });
 
+  useOverlayLayer({
+    open,
+    onEscape: () => {
+      setOpen(false);
+      triggerRef.current?.focus();
+    },
+    containerRef: menuRef,
+    restoreFocus: true,
+    lockScroll: false,
+  });
+
   const selected = options.find((opt) => opt.value === value) ?? options[0];
 
   const computeAnchor = useCallback(() => {
@@ -70,10 +82,7 @@ export function Dropdown<T extends string>({
       setOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-        triggerRef.current?.focus();
-      } else if (event.key === "ArrowDown") {
+      if (event.key === "ArrowDown") {
         event.preventDefault();
         setFocusIdx((idx) => (idx + 1) % options.length);
       } else if (event.key === "ArrowUp") {

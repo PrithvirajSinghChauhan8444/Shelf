@@ -48,9 +48,9 @@ const ROUTE_EST_HEIGHT: Record<NavRoute, number> = {
   chat: 164,
   timeline: 176,
   links: 156,
-  curation: 168,
-  trash: 146,
+  manage: 226,
   settings: 176,
+  not_found: 164,
 };
 
 function computePeekRect(anchorRect: MorphRect, height: number, dockRight?: number): MorphRect {

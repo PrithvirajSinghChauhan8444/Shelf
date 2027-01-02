@@ -30,6 +30,8 @@ import type {
   PrivacyScope,
   WatchedFolder,
 } from "../../types";
+import { FieldError, FormErrorSummary } from "../ui/FormErrorSummary";
+import { ProgressBar } from "../ui/ProgressBar";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { Switch } from "../ui/Switch";
 import { Tooltip } from "../ui/Tooltip";
@@ -38,6 +40,7 @@ export interface NewWatchedFolderInput {
   path: string;
   privacy: PrivacyScope;
   recursive: boolean;
+  file_types?: FileType[];
 }
 
 interface WatchedFoldersSectionProps {
@@ -198,19 +201,35 @@ export function WatchedFoldersSection({
         </div>
 
         <div className="toolbar-cluster">
-          <button
-            type="button"
-            className="btn btn--sm pressable"
-            disabled={folders.length === 0 || anyScanning}
-            onClick={onRescanAll}
+          <Tooltip
+            content={
+              folders.length === 0
+                ? "Add a watched folder first"
+                : anyScanning
+                  ? "A scan is already running"
+                  : "Rescan every watched folder"
+            }
           >
-            <RefreshCw
-              size={13}
-              aria-hidden="true"
-              className={anyScanning ? "spin-icon" : undefined}
-            />
-            Scan all
-          </button>
+            <span>
+              <button
+                type="button"
+                className="btn btn--sm pressable"
+                disabled={folders.length === 0 || anyScanning}
+                aria-describedby={folders.length === 0 || anyScanning ? "scan-all-disabled-reason" : undefined}
+                onClick={onRescanAll}
+              >
+                <RefreshCw
+                  size={13}
+                  aria-hidden="true"
+                  className={anyScanning ? "spin-icon" : undefined}
+                />
+                Scan all
+              </button>
+            </span>
+          </Tooltip>
+          <span id="scan-all-disabled-reason" className="sr-only">
+            {folders.length === 0 ? "Add a watched folder first." : anyScanning ? "A scan is already running." : ""}
+          </span>
           <button
             type="button"
             className="btn btn--sm btn--primary pressable"
@@ -273,6 +292,8 @@ export function WatchedFoldersSection({
                         if (pathError) setPathError(null);
                       }}
                       placeholder="~/Pictures or /media/archive"
+                      aria-invalid={Boolean(pathError)}
+                      aria-describedby={pathError ? "new-watched-folder-path-error new-watched-folder-path-help" : "new-watched-folder-path-help"}
                     />
                     <button
                       type="button"
@@ -292,10 +313,18 @@ export function WatchedFoldersSection({
                 </p>
               )}
 
+              <p id="new-watched-folder-path-help" className="field-helper">
+                Use a full local path (/, ~/, or drive letter). Shelf reads only this folder; files stay on your device unless you opt into cloud AI.
+              </p>
+
               {pathError && (
-                <p className="folder-field-error" role="alert">
-                  {pathError}
-                </p>
+                <>
+                  <FormErrorSummary
+                    title="Folder path needs attention"
+                    errors={[{ fieldId: "new-watched-folder-path", label: "Folder path", message: pathError }]}
+                  />
+                  <FieldError id="new-watched-folder-path-error" message={pathError} />
+                </>
               )}
 
               {availablePresets.length > 0 && (
@@ -489,6 +518,18 @@ export function WatchedFoldersSection({
                     </div>
                   </div>
 
+                  {folder.scanning && (
+                    <div className="folder-scan-progress">
+                      <ProgressBar
+                        value={typeof folder.scan_progress === "number" ? folder.scan_progress : undefined}
+                        label={`Scanning ${folder.name}`}
+                        tone="accent"
+                        compact
+                        showValue={typeof folder.scan_progress === "number"}
+                      />
+                    </div>
+                  )}
+
                   <AnimatePresence initial={false}>
                     {isExpanded && (
                       <motion.div
@@ -532,6 +573,9 @@ export function WatchedFoldersSection({
                             />
                           </div>
 
+                          <details className="advanced-disclosure">
+                            <summary>Advanced filters & overrides</summary>
+                            <div className="advanced-disclosure-body">
                           {/* Monitored file types */}
                           <div className="folder-config-row folder-config-row--stack">
                             <div>
@@ -652,6 +696,9 @@ export function WatchedFoldersSection({
                               </div>
                             </div>
                           )}
+
+                            </div>
+                          </details>
 
                           {/* Footer danger action */}
                           <div className="folder-config-footer">

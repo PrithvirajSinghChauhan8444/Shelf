@@ -3,11 +3,14 @@ import test from "node:test";
 import {
   DEFAULT_ROUTE,
   VIEW_PATHS,
+  buildQueryString,
   buildRoutePath,
   extractLegacyHashPath,
   normalizePathname,
+  parseQueryString,
   resolveRoute,
   syncBrowserUrl,
+  updateQueryString,
 } from "../src/lib/appRoutes.ts";
 
 test("VIEW_PATHS exposes canonical deep-link URLs for every Shelf view", () => {
@@ -18,14 +21,15 @@ test("VIEW_PATHS exposes canonical deep-link URLs for every Shelf view", () => {
     search: "/search",
     timeline: "/timeline",
     links: "/links",
-    curation: "/curation",
-    trash: "/trash",
+    manage: "/manage",
     settings: "/settings",
+    not_found: "/404",
   });
 });
 
 test("resolveRoute maps canonical view URLs without triggering replaceState", () => {
   for (const [route, path] of Object.entries(VIEW_PATHS)) {
+    if (route === "not_found") continue;
     const resolved = resolveRoute(path);
     assert.equal(resolved.route, route);
     assert.equal(resolved.chatSessionId, null);
@@ -111,14 +115,31 @@ test("resolveRoute normalizes /home, /chat, /index.html, trailing slashes, and c
   assert.equal(dupSlashChat.needsReplace, true);
 });
 
-test("resolveRoute redirects unknown paths and invalid chat IDs to home", () => {
+test("resolveRoute folds legacy curation and trash URLs into Manage", () => {
+  for (const legacyPath of ["/curation", "/trash"]) {
+    const resolved = resolveRoute(legacyPath, { search: "?from=bookmark" });
+    assert.equal(resolved.route, "manage");
+    assert.equal(resolved.canonicalPath, "/manage");
+    assert.equal(resolved.canonicalUrl, "/manage?from=bookmark");
+    assert.equal(resolved.needsReplace, true);
+  }
+});
+
+test("resolveRoute maps unknown paths and invalid chat IDs to the catch-all 404 route", () => {
   for (const path of ["/unknown", "/foo/bar", "/history", "/mascot-lab", "/chat/%20%20", "/chat/a/b", "/chat/%E0%A4%A"]) {
     const resolved = resolveRoute(path);
-    assert.equal(resolved.route, "chat", `expected chat fallback for ${path}`);
+    assert.equal(resolved.route, "not_found", `expected 404 route for ${path}`);
     assert.equal(resolved.chatSessionId, null, `expected null session for ${path}`);
-    assert.equal(resolved.canonicalUrl, "/", `expected / canonicalUrl for ${path}`);
-    assert.equal(resolved.needsReplace, true, `expected needsReplace for ${path}`);
+    assert.equal(resolved.canonicalUrl, path, `expected URL preserved for ${path}`);
+    assert.equal(resolved.requestedPath, path, `expected requestedPath for ${path}`);
+    assert.equal(resolved.needsReplace, false, `expected no replace for ${path}`);
   }
+
+  const canonical404 = resolveRoute("/404");
+  assert.equal(canonical404.route, "not_found");
+  assert.equal(canonical404.canonicalPath, "/404");
+  assert.equal(canonical404.canonicalUrl, "/404");
+  assert.equal(canonical404.needsReplace, false);
 });
 
 test("resolveRoute migrates legacy #/... hash routes to real paths", () => {
@@ -146,10 +167,25 @@ test("resolveRoute migrates legacy #/... hash routes to real paths", () => {
   assert.equal(migratedHome.migratedFromHash, true);
 
   const migratedUnknown = resolveRoute("/", { hash: "#/nonexistent" });
-  assert.equal(migratedUnknown.route, "chat");
-  assert.equal(migratedUnknown.canonicalUrl, "/");
+  assert.equal(migratedUnknown.route, "not_found");
+  assert.equal(migratedUnknown.canonicalUrl, "/nonexistent");
+  assert.equal(migratedUnknown.requestedPath, "/nonexistent");
   assert.equal(migratedUnknown.needsReplace, true);
   assert.equal(migratedUnknown.migratedFromHash, true);
+});
+
+test("query string helpers parse, build, and merge URL-as-state filters", () => {
+  assert.deepEqual(parseQueryString("?view=list&sort=name&type=image"), {
+    view: "list",
+    sort: "name",
+    type: "image",
+  });
+  assert.equal(buildQueryString({ q: " bright ", view: "list", empty: "  " }), "?q=bright&view=list");
+  assert.equal(
+    updateQueryString("?view=list&q=coast&folder=%2FPhotos", { q: null, folder: "~/Pictures", density: "compact" }),
+    "?view=list&folder=%7E%2FPictures&density=compact",
+  );
+  assert.equal(updateQueryString("?q=test", { q: "" }), "");
 });
 
 test("syncBrowserUrl pushes/replaces only when target differs from current URL", () => {

@@ -1,0 +1,412 @@
+/* ==========================================================================
+   Manage View — Curation tile content (storage overview, review, insights, jobs)
+   ========================================================================== */
+
+/* Storage overview card (usage summary + rings + watched folders) */
+.manage-storage-summary {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.manage-storage-total-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.manage-storage-total {
+  font-size: 1.55rem;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  color: var(--ink-primary);
+}
+
+.manage-storage-side-stats {
+  display: flex;
+  align-items: flex-end;
+  gap: 22px;
+  flex-wrap: wrap;
+}
+
+.manage-storage-mini {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.manage-storage-mini-value {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.manage-storage-bar {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+  height: 8px;
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  background: var(--item);
+}
+
+.manage-storage-bar-seg {
+  min-width: 2px;
+  height: 100%;
+  border-radius: 2px;
+}
+
+.manage-storage-visual {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 4px 0;
+}
+
+.manage-storage-rings {
+  width: 172px;
+  height: 172px;
+  flex-shrink: 0;
+}
+
+.manage-storage-legend {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.manage-storage-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.manage-storage-legend-row:last-child {
+  border-bottom: 0;
+}
+
+.manage-storage-legend-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.manage-storage-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.manage-storage-legend-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 0.76rem;
+  color: var(--ink-primary);
+  white-space: nowrap;
+}
+
+.manage-storage-legend-pct {
+  width: 34px;
+  text-align: right;
+  font-size: 0.69rem;
+  color: var(--ink-muted);
+}
+
+.manage-storage-folders {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.manage-storage-folders-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.manage-storage-folders-head h3 {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.manage-folder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 22px;
+}
+
+.manage-folder-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.manage-folder-row-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.72rem;
+  line-height: 1.3;
+  min-width: 0;
+}
+
+.manage-folder-row-top .mono {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.67rem;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.manage-folder-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.manage-folder-row-meta .usage-bar-track {
+  flex: 1;
+  height: 5px;
+}
+
+.manage-folder-row-meta .tabular {
+  font-size: 0.64rem;
+  white-space: nowrap;
+}
+
+/* Review queue tile */
+.manage-review-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 10px 11px;
+  border-radius: var(--r-md);
+  background: var(--item);
+  border: 1px solid var(--border-subtle);
+}
+
+.manage-review-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.manage-review-head .signal-pill {
+  height: 21px;
+  padding: 0 7px;
+  font-size: 0.66rem;
+  flex-shrink: 0;
+}
+
+.manage-review-name {
+  font-size: 0.79rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+  overflow-wrap: anywhere;
+}
+
+.manage-review-reclaim {
+  margin-left: auto;
+  font-size: 0.69rem;
+  white-space: nowrap;
+}
+
+.manage-review-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.manage-review-actions .btn--sm {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 0.69rem;
+}
+
+.manage-review-desc {
+  font-size: 0.73rem;
+  line-height: 1.4;
+}
+
+.manage-review-paths {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.manage-review-path {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.manage-review-path .label-sm {
+  font-size: 0.64rem;
+}
+
+.manage-review-path .mono {
+  font-size: 0.67rem;
+  line-height: 1.35;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* Insights tile */
+.manage-tile--insights .manage-insight-row {
+  flex: 1;
+  justify-content: center;
+}
+
+.manage-insight-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 10px;
+  border-radius: var(--r-md);
+  background: var(--item);
+}
+
+.manage-insight-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.manage-insight-top .signal-pill {
+  height: 20px;
+  padding: 0 7px;
+  font-size: 0.64rem;
+}
+
+.manage-insight-top .btn--icon-sm {
+  width: 22px;
+  height: 22px;
+}
+
+.manage-insight-title {
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink-primary);
+}
+
+.manage-insight-detail {
+  font-size: 0.71rem;
+  line-height: 1.4;
+}
+
+.manage-insight-action {
+  align-self: flex-start;
+  height: 25px;
+  padding: 0 9px;
+  font-size: 0.7rem;
+}
+
+/* Pipeline & audit tile */
+.manage-job-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--item);
+}
+
+.manage-job-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.manage-job-top .signal-pill {
+  height: 20px;
+  padding: 0 7px;
+  font-size: 0.64rem;
+}
+
+.manage-job-kind {
+  font-size: 0.71rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.manage-job-latency {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.64rem;
+  white-space: nowrap;
+}
+
+.manage-job-path {
+  font-size: 0.65rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.manage-job-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.63rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.manage-job-row .progress-block {
+  margin-top: 2px;
+}
+
+@media (max-width: 640px) {
+  .manage-storage-visual {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .manage-storage-rings {
+    align-self: center;
+    width: 150px;
+    height: 150px;
+  }
+
+  .manage-review-paths {
+    grid-template-columns: 1fr;
+  }
+}

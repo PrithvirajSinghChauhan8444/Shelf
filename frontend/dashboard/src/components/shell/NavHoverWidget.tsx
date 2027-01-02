@@ -207,12 +207,12 @@ export function NavHoverWidget({ label, data }: NavHoverWidgetProps) {
         </div>
       )}
 
-      {data.kind === "curation" && (
+      {data.kind === "manage" && (
         <div className="nav-peek-body">
           <div className="nav-peek-metrics">
-            <span className="nav-peek-hero tabular">{data.duplicateGroups}</span>
+            <span className="nav-peek-hero tabular">{data.reviewGroups}</span>
             <span className="muted tabular" style={{ fontSize: "0.72rem" }}>
-              {data.duplicateGroups === 1 ? "duplicate group" : "duplicate groups"}
+              {data.reviewGroups === 1 ? "review group" : "review groups"}
               {data.reclaimBytes > 0 ? ` · ${formatBytes(data.reclaimBytes)} reclaimable` : ""}
             </span>
           </div>
@@ -223,13 +223,17 @@ export function NavHoverWidget({ label, data }: NavHoverWidgetProps) {
               style={{ height: 22, fontSize: "0.68rem" }}
             >
               <span className="signal-dot" aria-hidden="true" />
-              {data.activeJobs > 0 ? `${data.activeJobs} jobs running` : "Queue idle"}
+              {data.activeJobs > 0 ? `${data.activeJobs} active jobs` : "Queue idle"}
             </span>
             {data.failedJobs > 0 && (
               <span className="signal-pill signal-pill--risk" style={{ height: 22, fontSize: "0.68rem" }}>
                 {data.failedJobs} failed
               </span>
             )}
+            <span className="signal-pill signal-pill--risk" style={{ height: 22, fontSize: "0.68rem" }}>
+              Trash {data.trashCount}
+              {data.trashCount > 0 ? ` · ${formatBytes(data.trashBytes)}` : ""}
+            </span>
           </div>
 
           {data.topInsightTitle && (
@@ -237,29 +241,6 @@ export function NavHoverWidget({ label, data }: NavHoverWidgetProps) {
               <Sparkles size={11} style={{ flexShrink: 0 }} aria-hidden="true" />
               <span className="truncate">{data.topInsightTitle}</span>
             </p>
-          )}
-        </div>
-      )}
-
-      {data.kind === "trash" && (
-        <div className="nav-peek-body">
-          <div className="nav-peek-metrics">
-            <span className="nav-peek-hero tabular">{data.itemCount}</span>
-            <span className="muted tabular" style={{ fontSize: "0.72rem" }}>
-              {data.itemCount === 0
-                ? "Trash is empty"
-                : `${formatBytes(data.totalBytes)}${data.soonestDaysLeft !== null ? ` · ${data.soonestDaysLeft}d left` : ""}`}
-            </span>
-          </div>
-
-          {data.sampleNames.length > 0 && (
-            <div className="nav-peek-well">
-              {data.sampleNames.map((name) => (
-                <span key={name} className="truncate secondary" style={{ fontSize: "0.73rem" }}>
-                  {name}
-                </span>
-              ))}
-            </div>
           )}
         </div>
       )}

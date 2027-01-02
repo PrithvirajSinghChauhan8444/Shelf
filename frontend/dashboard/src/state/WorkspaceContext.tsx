@@ -9,9 +9,12 @@ import {
 } from "react";
 import {
   buildRoutePath,
+  parseQueryString,
   readCurrentRoute,
   syncBrowserUrl,
+  updateQueryString,
   type AppLocationState,
+  type QueryPatch,
 } from "../lib/appRoutes";
 import type { NavRoute } from "../types";
 
@@ -20,6 +23,11 @@ export type NavigationSource = "initial" | "navigate" | "popstate" | "replace";
 export interface NavigateOptions {
   chatSessionId?: string | null;
   replace?: boolean;
+  search?: string;
+}
+
+export interface QueryUpdateOptions {
+  replace?: boolean;
 }
 
 export interface WorkspaceContextValue extends AppLocationState {
@@ -27,7 +35,10 @@ export interface WorkspaceContextValue extends AppLocationState {
   lastNavigationSource: NavigationSource;
   /** Incrementing token emitted for every resolved location change (including popstate). */
   navigationSeq: number;
+  searchParams: URLSearchParams;
+  query: Record<string, string>;
   navigate: (nextRoute: NavRoute, options?: NavigateOptions) => void;
+  updateQueryParams: (patch: QueryPatch, options?: QueryUpdateOptions) => void;
   openChatSession: (sessionId: string | null, options?: { replace?: boolean }) => void;
   syncChatSessionInUrl: (sessionId: string | null, options?: { replace?: boolean }) => void;
 }
@@ -45,6 +56,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return {
       route: initial.route,
       chatSessionId: initial.chatSessionId,
+      search: initial.search,
+      requestedPath: initial.requestedPath,
       source: "initial",
       seq: 0,
     };
@@ -68,6 +81,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setLocationState((prev) => ({
         route: resolved.route,
         chatSessionId: resolved.chatSessionId,
+        search: resolved.search,
+        requestedPath: resolved.requestedPath,
         source: "popstate",
         seq: prev.seq + 1,
       }));
@@ -81,18 +96,49 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const buildPathForState = useCallback((state: AppLocationState): string => {
+    if (state.route === "not_found") {
+      return state.requestedPath ?? "/404";
+    }
+    return buildRoutePath(state.route, state.chatSessionId);
+  }, []);
+
   const navigate = useCallback((nextRoute: NavRoute, options?: NavigateOptions) => {
     const nextChatSessionId = nextRoute === "chat" ? options?.chatSessionId ?? null : null;
     const mode = options?.replace ? "replace" : "push";
-    const targetPath = buildRoutePath(nextRoute, nextChatSessionId);
-    syncBrowserUrl(targetPath, mode);
+    const nextSearch = options?.search ?? "";
+    const targetPath =
+      nextRoute === "not_found"
+        ? "/404"
+        : buildRoutePath(nextRoute, nextChatSessionId);
+    syncBrowserUrl(`${targetPath}${nextSearch}`, mode);
     setLocationState((prev) => ({
       route: nextRoute,
       chatSessionId: nextChatSessionId,
+      search: nextSearch,
+      requestedPath: null,
       source: mode === "replace" ? "replace" : "navigate",
       seq: prev.seq + 1,
     }));
   }, []);
+
+  const updateQueryParams = useCallback(
+    (patch: QueryPatch, options?: QueryUpdateOptions) => {
+      const nextSearch = updateQueryString(locationState.search, patch);
+      if (nextSearch === locationState.search) return;
+      const targetPath = buildPathForState(locationState);
+      const hash = typeof window !== "undefined" ? window.location.hash : "";
+      const mode = options?.replace === false ? "push" : "replace";
+      syncBrowserUrl(`${targetPath}${nextSearch}${hash}`, mode);
+      setLocationState((prev) => ({
+        ...prev,
+        search: nextSearch,
+        source: mode === "replace" ? "replace" : "navigate",
+        seq: prev.seq + 1,
+      }));
+    },
+    [buildPathForState, locationState],
+  );
 
   const openChatSession = useCallback(
     (sessionId: string | null, options?: { replace?: boolean }) => {
@@ -113,6 +159,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         return {
           route: "chat",
           chatSessionId: sessionId,
+          search: "",
+          requestedPath: null,
           source: mode === "replace" ? "replace" : "navigate",
           seq: prev.seq + 1,
         };
@@ -122,30 +170,50 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
 
   const canonicalPath = useMemo(
-    () => buildRoutePath(locationState.route, locationState.chatSessionId),
-    [locationState.chatSessionId, locationState.route],
+    () =>
+      locationState.route === "not_found"
+        ? locationState.requestedPath ?? "/404"
+        : buildRoutePath(locationState.route, locationState.chatSessionId),
+    [locationState.chatSessionId, locationState.requestedPath, locationState.route],
   );
+
+  const searchParams = useMemo(
+    () => new URLSearchParams(locationState.search.startsWith("?") ? locationState.search.slice(1) : locationState.search),
+    [locationState.search],
+  );
+  const query = useMemo(() => parseQueryString(locationState.search), [locationState.search]);
 
   const value = useMemo<WorkspaceContextValue>(
     () => ({
       route: locationState.route,
       chatSessionId: locationState.chatSessionId,
+      search: locationState.search,
+      requestedPath: locationState.requestedPath,
       canonicalPath,
       lastNavigationSource: locationState.source,
       navigationSeq: locationState.seq,
+      searchParams,
+      query,
       navigate,
+      updateQueryParams,
       openChatSession,
       syncChatSessionInUrl,
     }),
     [
       canonicalPath,
       locationState.chatSessionId,
+      locationState.requestedPath,
       locationState.route,
+      locationState.search,
       locationState.seq,
       locationState.source,
+      locationState.seq,
       navigate,
       openChatSession,
+      query,
+      searchParams,
       syncChatSessionInUrl,
+      updateQueryParams,
     ],
   );
 

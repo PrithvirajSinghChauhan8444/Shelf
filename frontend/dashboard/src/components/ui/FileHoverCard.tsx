@@ -2,7 +2,7 @@ import { Cloud, Lock, ShieldCheck, Sparkles } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { extensionOf, fileName, formatBytes, formatShortDate, shortHash } from "../../lib/format";
+import { extensionOf, fileName, formatBytes, formatShortDate } from "../../lib/format";
 import { glassPanelVariants } from "../../lib/motion";
 import type { FileDetails, FileSummary } from "../../types";
 import { KindBadge, kindLabel } from "./KindBadge";
@@ -14,8 +14,8 @@ interface HoverState {
   origin: string;
 }
 
-const CARD_WIDTH = 288;
-const CARD_EST_HEIGHT = 276;
+const CARD_WIDTH = 260;
+const CARD_EST_HEIGHT = 164;
 
 /**
  * Shared hover-card hook (desktop fine pointers only) replacing the permanently
@@ -86,7 +86,7 @@ export function FileHoverCard({ hover }: FileHoverCardProps) {
 
   const file = hover?.file;
   const full = file && "metadata" in file ? file : null;
-  const metaPairs = full ? Object.entries(full.metadata).slice(0, 3) : [];
+  const summary = full?.ai_summary ?? file?.snippet;
 
   return createPortal(
     <AnimatePresence>
@@ -136,31 +136,20 @@ export function FileHoverCard({ hover }: FileHoverCardProps) {
                 AI excluded
               </span>
             )}
-            <span className="mono muted" style={{ fontSize: "0.66rem" }}>
-              {shortHash(file.content_hash)}
-            </span>
           </div>
 
-          {(full?.ai_summary || file.snippet) && (
-            <p className="secondary" style={{ fontSize: "0.76rem", lineHeight: 1.45 }}>
-              {full?.ai_summary ?? file.snippet}
+          {summary && (
+            <p
+              className="secondary hover-detail-summary"
+              style={{ fontSize: "0.76rem", lineHeight: 1.45 }}
+            >
+              {summary}
             </p>
-          )}
-
-          {metaPairs.length > 0 && (
-            <dl className="meta-grid" style={{ paddingTop: 8, borderTop: "1px solid var(--border-subtle)" }}>
-              {metaPairs.map(([key, value]) => (
-                <div key={key} className="meta-row">
-                  <dt style={{ fontSize: "0.68rem" }}>{key.replace(/_/g, " ")}</dt>
-                  <dd className="tabular" style={{ fontSize: "0.72rem" }}>{String(value ?? "—")}</dd>
-                </div>
-              ))}
-            </dl>
           )}
 
           {(file.tags ?? []).length > 0 && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-              {(file.tags ?? []).slice(0, 4).map((tag) => (
+              {(file.tags ?? []).slice(0, 3).map((tag) => (
                 <span
                   key={tag}
                   className="tag-chip"
@@ -172,10 +161,6 @@ export function FileHoverCard({ hover }: FileHoverCardProps) {
               ))}
             </div>
           )}
-
-          <p className="mono muted truncate" style={{ fontSize: "0.64rem", paddingTop: 6, borderTop: "1px solid var(--border-subtle)" }}>
-            {file.path}
-          </p>
         </motion.div>
       )}
     </AnimatePresence>,

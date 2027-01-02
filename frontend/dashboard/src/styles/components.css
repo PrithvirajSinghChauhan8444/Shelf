@@ -385,6 +385,13 @@
   min-width: 0;
 }
 
+.hover-detail-summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 /* Portalled Hover Tooltip */
 .tooltip-portal {
   position: fixed;
@@ -691,126 +698,169 @@
 }
 
 /* ==========================================================================
-   Pending Delete Animation (continuous shake + progressive low-res / blur)
-   & Inline On-Icon Undo Overlay
+   Pending Delete Animation (whole-target shake + diagonal black pixel wipe + burst)
+   & Inline Undo Overlay
    ========================================================================== */
 
 @keyframes shelf-delete-shake {
   0% {
     transform: translate3d(0, 0, 0) rotate(0deg);
   }
-  12% {
-    transform: translate3d(-1.5px, 0.5px, 0) rotate(-1.9deg);
+  11% {
+    transform: translate3d(-1.7px, 0.4px, 0) rotate(-0.9deg);
   }
-  26% {
-    transform: translate3d(1.8px, -0.6px, 0) rotate(2.1deg);
+  24% {
+    transform: translate3d(1.8px, -0.5px, 0) rotate(0.95deg);
   }
-  40% {
-    transform: translate3d(-1.6px, -0.4px, 0) rotate(-1.7deg);
+  38% {
+    transform: translate3d(-1.5px, -0.3px, 0) rotate(-0.75deg);
   }
-  55% {
-    transform: translate3d(1.5px, 0.7px, 0) rotate(1.8deg);
+  52% {
+    transform: translate3d(1.5px, 0.4px, 0) rotate(0.8deg);
   }
-  70% {
-    transform: translate3d(-1.2px, 0.5px, 0) rotate(-1.4deg);
+  66% {
+    transform: translate3d(-1.1px, 0.2px, 0) rotate(-0.55deg);
   }
-  85% {
-    transform: translate3d(1.2px, -0.5px, 0) rotate(1.3deg);
+  80% {
+    transform: translate3d(0.9px, -0.2px, 0) rotate(0.45deg);
+  }
+  92% {
+    transform: translate3d(-0.35px, 0.1px, 0) rotate(-0.18deg);
   }
   100% {
     transform: translate3d(0, 0, 0) rotate(0deg);
   }
 }
 
-@keyframes shelf-delete-degrade {
+/* Exact inverse of shelf-delete-shake around the same card center: keeps Undo still. */
+@keyframes shelf-delete-counter-shake {
   0% {
-    filter: blur(0px) saturate(1) contrast(1);
-    transform: scale(1);
-    opacity: 1;
+    transform: rotate(0deg) translate3d(0, 0, 0);
   }
-  25% {
-    filter: blur(1.6px) saturate(0.76) contrast(0.95);
-    transform: scale(0.985);
-    opacity: 0.94;
+  11% {
+    transform: rotate(0.9deg) translate3d(1.7px, -0.4px, 0);
   }
-  60% {
-    filter: blur(4.4px) saturate(0.45) contrast(0.88);
-    transform: scale(0.962);
-    opacity: 0.78;
+  24% {
+    transform: rotate(-0.95deg) translate3d(-1.8px, 0.5px, 0);
   }
-  88% {
-    filter: blur(7.8px) saturate(0.24) contrast(0.82);
-    transform: scale(0.942);
-    opacity: 0.6;
+  38% {
+    transform: rotate(0.75deg) translate3d(1.5px, 0.3px, 0);
+  }
+  52% {
+    transform: rotate(-0.8deg) translate3d(-1.5px, -0.4px, 0);
+  }
+  66% {
+    transform: rotate(0.55deg) translate3d(1.1px, -0.2px, 0);
+  }
+  80% {
+    transform: rotate(-0.45deg) translate3d(-0.9px, 0.2px, 0);
+  }
+  92% {
+    transform: rotate(0.18deg) translate3d(0.35px, -0.1px, 0);
   }
   100% {
-    filter: blur(10px) saturate(0.14) contrast(0.78);
-    transform: scale(0.925);
-    opacity: 0.44;
+    transform: rotate(0deg) translate3d(0, 0, 0);
   }
 }
 
-@keyframes shelf-delete-pixel-fade {
-  0% {
-    opacity: 0;
-  }
-  30% {
-    opacity: 0.14;
-  }
-  70% {
-    opacity: 0.34;
-  }
+@keyframes shelf-delete-row-shake {
+  0%,
   100% {
-    opacity: 0.5;
+    transform: translate3d(0, 0, 0);
+  }
+  11% {
+    transform: translate3d(-1.5px, 0, 0);
+  }
+  24% {
+    transform: translate3d(1.6px, 0, 0);
+  }
+  38% {
+    transform: translate3d(-1.4px, 0, 0);
+  }
+  52% {
+    transform: translate3d(1.4px, 0, 0);
+  }
+  66% {
+    transform: translate3d(-1px, 0, 0);
+  }
+  80% {
+    transform: translate3d(0.8px, 0, 0);
+  }
+  92% {
+    transform: translate3d(-0.3px, 0, 0);
   }
 }
 
-@keyframes shelf-ring-drain {
-  from {
-    stroke-dashoffset: 0;
+@keyframes shelf-delete-row-counter {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
   }
-  to {
-    stroke-dashoffset: var(--ring-circumference, 106.8px);
+  11% {
+    transform: translate3d(1.5px, 0, 0);
   }
-}
-
-.pending-delete-stage {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  transform-origin: center;
-  transition:
-    filter 320ms var(--shelf-ease-out),
-    opacity 280ms var(--shelf-ease-out),
-    transform 320ms var(--shelf-ease-out);
+  24% {
+    transform: translate3d(-1.6px, 0, 0);
+  }
+  38% {
+    transform: translate3d(1.4px, 0, 0);
+  }
+  52% {
+    transform: translate3d(-1.4px, 0, 0);
+  }
+  66% {
+    transform: translate3d(1px, 0, 0);
+  }
+  80% {
+    transform: translate3d(-0.8px, 0, 0);
+  }
+  92% {
+    transform: translate3d(0.3px, 0, 0);
+  }
 }
 
 .pending-delete-shake {
-  animation: shelf-delete-shake 360ms ease-in-out infinite;
+  animation: shelf-delete-shake 420ms ease-in-out infinite;
   transform-origin: center center;
 }
 
-.pending-delete-degrade {
-  animation: shelf-delete-degrade var(--delete-duration, 6000ms) linear forwards;
+.file-row.pending-delete-shake {
+  animation-name: shelf-delete-row-shake;
+}
+
+.pending-delete-counter-shake {
   transform-origin: center center;
 }
 
-.pending-delete-degrade img {
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
+/* Counter-shake only while the parent target is shaking, so Undo exits calmly on restore. */
+.pending-delete-shake .pending-delete-counter-shake {
+  animation: shelf-delete-counter-shake 420ms ease-in-out infinite;
 }
 
-/* Subtle mosaic pixel-grid veil that intensifies with blur to read as low-res */
-.pending-delete-pixel-mask {
+.pending-delete-shake .pending-delete-counter-row {
+  animation: shelf-delete-row-counter 420ms ease-in-out infinite;
+}
+
+.pending-delete-mosaic {
   position: absolute;
   inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  opacity: 0;
   pointer-events: none;
-  background-image:
-    linear-gradient(to right, rgba(128, 128, 128, 0.28) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(128, 128, 128, 0.28) 1px, transparent 1px);
-  background-size: 7px 7px;
-  animation: shelf-delete-pixel-fade var(--delete-duration, 6000ms) linear forwards;
-  mix-blend-mode: overlay;
+}
+
+/* Row mosaics live inside .table-shell and are positioned from the row rect each frame. */
+.pending-delete-mosaic--row {
+  inset: auto;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  width: 0;
+  height: 0;
+  border-radius: 0;
 }
 
 .pending-delete-overlay {
@@ -877,7 +927,6 @@
   stroke-width: 2.5;
   stroke-linecap: round;
   stroke-dashoffset: 0;
-  animation: shelf-ring-drain var(--delete-duration, 6000ms) linear forwards;
 }
 
 .pending-delete-undo:hover .pending-delete-ring-progress {

@@ -61,22 +61,17 @@ export interface LinksPreview {
   topPair: { fromName: string; toName: string; label: string } | null;
 }
 
-export interface CurationPreview {
-  kind: "curation";
-  duplicateGroups: number;
+export interface ManagePreview {
+  kind: "manage";
+  reviewGroups: number;
   reclaimBytes: number;
   activeJobs: number;
   failedJobs: number;
   insightCount: number;
   topInsightTitle: string | null;
-}
-
-export interface TrashPreview {
-  kind: "trash";
-  itemCount: number;
-  totalBytes: number;
-  soonestDaysLeft: number | null;
-  sampleNames: string[];
+  trashCount: number;
+  trashBytes: number;
+  trashSoonestDaysLeft: number | null;
 }
 
 export interface SettingsPreview {
@@ -94,11 +89,10 @@ export type NavPreviewData =
   | ChatPreview
   | TimelinePreview
   | LinksPreview
-  | CurationPreview
-  | TrashPreview
+  | ManagePreview
   | SettingsPreview;
 
-export type NavPreviewMap = Record<NavRoute, NavPreviewData>;
+export type NavPreviewMap = Record<Exclude<NavRoute, "not_found">, NavPreviewData>;
 
 export interface NavPreviewBuildInput {
   files: FileSummary[];
@@ -231,37 +225,30 @@ function buildLinksPreview(
   };
 }
 
-function buildCurationPreview(
+function buildManagePreview(
   duplicates: DuplicateGroup[],
   jobs: JobRecord[],
   insights: CurationInsight[],
-): CurationPreview {
+  trashItems: TrashRecord[],
+): ManagePreview {
   const reclaimBytes = duplicates.reduce((sum, group) => sum + group.reclaim_bytes, 0);
   const activeJobs = jobs.filter((job) => job.status === "running" || job.status === "queued").length;
   const failedJobs = jobs.filter((job) => job.status === "failed").length;
+  const trashBytes = trashItems.reduce((sum, item) => sum + item.size_bytes, 0);
+  const trashSoonestDaysLeft =
+    trashItems.length > 0 ? Math.min(...trashItems.map((item) => item.days_left)) : null;
 
   return {
-    kind: "curation",
-    duplicateGroups: duplicates.length,
+    kind: "manage",
+    reviewGroups: duplicates.length,
     reclaimBytes,
     activeJobs,
     failedJobs,
     insightCount: insights.length,
     topInsightTitle: insights[0]?.title ?? null,
-  };
-}
-
-function buildTrashPreview(trashItems: TrashRecord[]): TrashPreview {
-  const totalBytes = trashItems.reduce((sum, item) => sum + item.size_bytes, 0);
-  const soonestDaysLeft =
-    trashItems.length > 0 ? Math.min(...trashItems.map((item) => item.days_left)) : null;
-
-  return {
-    kind: "trash",
-    itemCount: trashItems.length,
-    totalBytes,
-    soonestDaysLeft,
-    sampleNames: trashItems.slice(0, 2).map((item) => item.name),
+    trashCount: trashItems.length,
+    trashBytes,
+    trashSoonestDaysLeft,
   };
 }
 
@@ -297,8 +284,7 @@ export function buildNavPreviews(input: NavPreviewBuildInput): NavPreviewMap {
     chat: buildChatPreview(input.chatSessions),
     timeline: buildTimelinePreview(input.files),
     links: buildLinksPreview(input.files, input.nodes, input.edges),
-    curation: buildCurationPreview(input.duplicates, input.jobs, input.insights),
-    trash: buildTrashPreview(input.trashItems),
+    manage: buildManagePreview(input.duplicates, input.jobs, input.insights, input.trashItems),
     settings: {
       kind: "settings",
       themeLabel: THEME_LABEL[input.themePref],

@@ -1,5 +1,6 @@
 import {
   CalendarDays,
+  Keyboard,
   Layers,
   LayoutGrid,
   MessageSquare,
@@ -8,12 +9,12 @@ import {
   Settings,
   Sparkles,
   SunMoon,
-  Trash2,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fileName } from "../../lib/format";
 import { glassPanelVariants } from "../../lib/motion";
+import { useOverlayLayer } from "../../lib/useOverlayLayer";
 import type { FileSummary, NavRoute } from "../../types";
 import { KindBadge } from "../ui/KindBadge";
 
@@ -26,6 +27,7 @@ interface CommandPaletteProps {
   onToggleTheme: () => void;
   onSearchQuery: (query: string) => void;
   onOpenAgent: () => void;
+  onOpenShortcuts?: () => void;
 }
 
 interface CommandItem {
@@ -46,16 +48,24 @@ export function CommandPalette({
   onToggleTheme,
   onSearchQuery,
   onOpenAgent,
+  onOpenShortcuts,
 }: CommandPaletteProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+
+  useOverlayLayer({
+    open,
+    onEscape: onClose,
+    containerRef: dialogRef,
+    initialFocusRef: inputRef,
+  });
 
   useEffect(() => {
     if (open) {
       setQuery("");
       setActiveIndex(0);
-      window.setTimeout(() => inputRef.current?.focus(), 20);
     }
   }, [open]);
 
@@ -68,10 +78,12 @@ export function CommandPalette({
       { id: "nav-chat", label: "Go to Chat & Sessions", subtitle: "Full conversation history & sessions", kind: "nav", run: () => onNavigate("chat") },
       { id: "nav-time", label: "Go to Timeline", subtitle: "Calendar & daily feed", kind: "nav", run: () => onNavigate("timeline") },
       { id: "nav-links", label: "Go to Smart Links", subtitle: "Interactive file graph", kind: "nav", run: () => onNavigate("links") },
-      { id: "nav-curate", label: "Go to Curation", subtitle: "Storage, duplicates & audit", kind: "nav", run: () => onNavigate("curation") },
-      { id: "nav-trash", label: "Go to Trash", subtitle: "Recover deleted files", kind: "nav", run: () => onNavigate("trash") },
+      { id: "nav-manage", label: "Go to Manage", subtitle: "Storage, duplicates, audit & trash recovery", kind: "nav", run: () => onNavigate("manage") },
       { id: "nav-settings", label: "Go to Settings", subtitle: "Theme, AI engine & privacy", kind: "nav", run: () => onNavigate("settings") },
       { id: "act-theme", label: "Toggle Light / Dark Theme", subtitle: "Switch workspace appearance", kind: "action", run: onToggleTheme },
+      ...(onOpenShortcuts
+        ? [{ id: "act-shortcuts", label: "Keyboard shortcuts", subtitle: "View all shortcuts (?)", kind: "action" as const, run: onOpenShortcuts }]
+        : []),
     ];
 
     const fileItems: CommandItem[] = files
@@ -103,7 +115,7 @@ export function CommandPalette({
       : [];
 
     return [...searchEntry, ...fileItems, ...matchedNav];
-  }, [files, onNavigate, onOpenAgent, onSearchQuery, onSelectFile, onToggleTheme, query]);
+  }, [files, onNavigate, onOpenAgent, onOpenShortcuts, onSearchQuery, onSelectFile, onToggleTheme, query]);
 
   const iconForNav = (id: string) => {
     if (id === "act-agent") return <Sparkles size={15} />;
@@ -112,18 +124,16 @@ export function CommandPalette({
     if (id === "nav-chat") return <MessageSquare size={15} />;
     if (id === "nav-time") return <CalendarDays size={15} />;
     if (id === "nav-links") return <Network size={15} />;
-    if (id === "nav-curate") return <Layers size={15} />;
-    if (id === "nav-trash") return <Trash2 size={15} />;
+    if (id === "nav-manage") return <Layers size={15} />;
     if (id === "nav-settings") return <Settings size={15} />;
+    if (id === "act-shortcuts") return <Keyboard size={15} />;
     return <SunMoon size={15} />;
   };
 
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      } else if (event.key === "ArrowDown") {
+      if (event.key === "ArrowDown") {
         event.preventDefault();
         setActiveIndex((idx) => (items.length ? (idx + 1) % items.length : 0));
       } else if (event.key === "ArrowUp") {
@@ -154,6 +164,7 @@ export function CommandPalette({
           onClick={onClose}
         >
           <motion.div
+            ref={dialogRef}
             role="dialog"
             aria-modal="true"
             aria-label="Quick jump and search"
@@ -177,11 +188,13 @@ export function CommandPalette({
                 }}
                 placeholder="Jump to a file, view, or search your shelf…"
                 aria-label="Command palette search"
+                aria-controls="command-palette-list"
+                aria-activedescendant={items[activeIndex] ? `command-item-${items[activeIndex].id}` : undefined}
               />
               <span className="kbd">ESC</span>
             </div>
 
-            <div className="command-list shelf-scroll">
+            <div className="command-list shelf-scroll" id="command-palette-list" role="listbox" aria-label="Commands and files">
               {items.length === 0 ? (
                 <p className="muted" style={{ padding: "18px 12px", textAlign: "center", fontSize: "0.84375rem" }}>
                   No matching commands or files.
@@ -190,7 +203,10 @@ export function CommandPalette({
                 items.map((item, idx) => (
                   <button
                     key={item.id}
+                    id={`command-item-${item.id}`}
                     type="button"
+                    role="option"
+                    aria-selected={idx === activeIndex}
                     className={`command-row${idx === activeIndex ? " command-row--active" : ""}`}
                     onPointerEnter={() => setActiveIndex(idx)}
                     onClick={() => {

@@ -1,4 +1,6 @@
 import {
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   Heart,
   History,
@@ -8,20 +10,28 @@ import {
   Sparkles,
   Trash2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { extensionOf, fileName, formatBytes, formatShortDate, shortHash } from "../../lib/format";
 import { SPRING_SMOOTH } from "../../lib/motion";
+import { useOverlayLayer } from "../../lib/useOverlayLayer";
+import { useUnsavedChangesGuard } from "../../lib/useUnsavedChangesGuard";
 import type { FileDetails } from "../../types";
 import { KindBadge, kindLabel } from "../ui/KindBadge";
+import { LazyThumbnail } from "../ui/LazyThumbnail";
+import { SaveStateIndicator, type SaveState } from "../ui/SaveStateIndicator";
 import { Tooltip } from "../ui/Tooltip";
 
 interface PreviewDialogProps {
   file: FileDetails | null;
+  fileIds?: number[];
+  onNavigateFile?: (fileId: number) => void;
   onClose: () => void;
   onAskAboutFile: (fileId: number) => void;
-  onUpdateNotes: (fileId: number, notes: string) => void;
+  onUpdateNotes: (fileId: number, notes: string) => void | Promise<void>;
   onToggleFavorite: (fileId: number) => void;
   onAddTag: (fileId: number, tag: string) => void;
   onRemoveTag: (fileId: number, tag: string) => void;
@@ -30,12 +40,19 @@ interface PreviewDialogProps {
   onShare: (fileId: number) => void;
 }
 
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 3;
+
 /**
- * Solid neutral 24px media preview & full inspector dialog (explicitly NO
+ * Solid neutral 24px media preview & lightbox inspector dialog (explicitly NO
  * backdrop-filter inside large preview dialogs per frontend/design.md).
+ * Includes focus trapping, arrow-key navigation, image zoom, autosaved notes
+ * with save-state feedback, and a responsive bottom-sheet layout on mobile.
  */
 export function PreviewDialog({
   file,
+  fileIds = [],
+  onNavigateFile,
   onClose,
   onAskAboutFile,
   onUpdateNotes,
@@ -48,20 +65,142 @@ export function PreviewDialog({
 }: PreviewDialogProps) {
   const [notes, setNotes] = useState("");
   const [newTag, setNewTag] = useState("");
+  const [zoom, setZoom] = useState(1);
+  const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [dirty, setDirty] = useState(false);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const lastSavedNotesRef = useRef("");
+  const pendingFileResetRef = useRef<number | null>(null);
+  const notesRef = useRef(notes);
+  const previousFileIdRef = useRef<number | null>(null);
+  const fileRef = useRef(file);
+  const onUpdateNotesRef = useRef(onUpdateNotes);
+  notesRef.current = notes;
+  fileRef.current = file;
+  onUpdateNotesRef.current = onUpdateNotes;
+
+  useOverlayLayer({
+    open: Boolean(file),
+    onEscape: onClose,
+    containerRef: dialogRef,
+    lockScroll: true,
+    restoreFocus: true,
+  });
+
+  useUnsavedChangesGuard(dirty);
+
+  // Flush any pending debounced note edit when the dialog closes or changes file.
+  useEffect(
+    () => () => {
+      const currentFile = fileRef.current;
+      if (
+        currentFile &&
+        pendingFileResetRef.current === null &&
+        notesRef.current !== lastSavedNotesRef.current
+      ) {
+        try {
+          void Promise.resolve(onUpdateNotesRef.current(currentFile.id, notesRef.current)).catch(
+            () => undefined,
+          );
+          lastSavedNotesRef.current = notesRef.current;
+        } catch {
+          // Closing the dialog should never throw; the failure was surfaced by the save state.
+        }
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
+    const previousFileId = previousFileIdRef.current;
+    if (
+      previousFileId !== null &&
+      previousFileId !== (file?.id ?? null) &&
+      pendingFileResetRef.current === null &&
+      notesRef.current !== lastSavedNotesRef.current
+    ) {
+      void Promise.resolve(onUpdateNotesRef.current(previousFileId, notesRef.current)).catch(
+        () => undefined,
+      );
+      lastSavedNotesRef.current = notesRef.current;
+    }
+    previousFileIdRef.current = file?.id ?? null;
     setNotes(file?.notes ?? "");
+    lastSavedNotesRef.current = file?.notes ?? "";
+    pendingFileResetRef.current = file?.id ?? null;
     setNewTag("");
-  }, [file?.id, file?.notes]);
+    setZoom(1);
+    setSaveState("idle");
+    setDirty(false);
+  }, [file?.id]);
+
+  useEffect(() => {
+    if (!file) return;
+    if (pendingFileResetRef.current !== null) {
+      if (notes !== lastSavedNotesRef.current) return;
+      pendingFileResetRef.current = null;
+      return;
+    }
+    if (notes === lastSavedNotesRef.current) return;
+    let cancelled = false;
+    const targetId = file.id;
+    const targetNotes = notes;
+    setSaveState("saving");
+    const timer = window.setTimeout(() => {
+      Promise.resolve(onUpdateNotes(targetId, targetNotes))
+        .then(() => {
+          if (cancelled) return;
+          lastSavedNotesRef.current = targetNotes;
+          setSaveState("saved");
+          setDirty(false);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setSaveState("failed");
+          setDirty(true);
+        });
+    }, 500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [notes, file, onUpdateNotes]);
+
+  const currentIndex = file ? fileIds.indexOf(file.id) : -1;
+  const canNavigate = Boolean(file && fileIds.length > 1 && currentIndex >= 0 && onNavigateFile);
+  const goRelative = (delta: number) => {
+    if (!canNavigate || !onNavigateFile || currentIndex < 0) return;
+    const nextIndex = (currentIndex + delta + fileIds.length) % fileIds.length;
+    onNavigateFile(fileIds[nextIndex]);
+  };
 
   useEffect(() => {
     if (!file) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      const target = event.target as HTMLElement | null;
+      const isTyping =
+        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if (isTyping) return;
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        goRelative(-1);
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        goRelative(1);
+      } else if (event.key === "+" || event.key === "=") {
+        event.preventDefault();
+        setZoom((prev) => Math.min(MAX_ZOOM, Number((prev + 0.25).toFixed(2))));
+      } else if (event.key === "-" || event.key === "_") {
+        event.preventDefault();
+        setZoom((prev) => Math.max(MIN_ZOOM, Number((prev - 0.25).toFixed(2))));
+      } else if (event.key === "0") {
+        event.preventDefault();
+        setZoom(1);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [file, onClose]);
+  });
 
   const submitTag = (event: FormEvent) => {
     event.preventDefault();
@@ -75,7 +214,7 @@ export function PreviewDialog({
     <AnimatePresence>
       {file && (
         <motion.div
-          className="dialog-backdrop"
+          className="dialog-backdrop dialog-backdrop--preview"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -83,9 +222,10 @@ export function PreviewDialog({
           onClick={onClose}
         >
           <motion.div
+            ref={dialogRef}
             role="dialog"
             aria-modal="true"
-            aria-label={fileName(file.path)}
+            aria-label={`${fileName(file.path)} preview`}
             className="preview-dialog"
             initial={{ opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -100,6 +240,11 @@ export function PreviewDialog({
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <h2 className="truncate">{fileName(file.path)}</h2>
                     <span className="ext-chip">{extensionOf(file.path)}</span>
+                    {fileIds.length > 1 && currentIndex >= 0 && (
+                      <span className="count-chip tabular" aria-label={`Item ${currentIndex + 1} of ${fileIds.length}`}>
+                        {currentIndex + 1}/{fileIds.length}
+                      </span>
+                    )}
                   </div>
                   <p className="muted tabular truncate" style={{ fontSize: "0.76rem" }}>
                     {kindLabel(file.file_type)} · {formatBytes(file.size_bytes)} · {formatShortDate(file.captured_at)}
@@ -179,11 +324,81 @@ export function PreviewDialog({
 
             <div className="preview-dialog-body">
               <div className="preview-stage">
-                {file.thumbnail_url ? (
-                  <img src={file.thumbnail_url} alt={fileName(file.path)} />
-                ) : (
-                  <KindBadge kind={file.file_type} size="lg" />
-                )}
+                <div className="preview-stage-canvas">
+                  <div
+                    className="preview-stage-zoom"
+                    style={{ transform: `scale(${zoom})` }}
+                  >
+                    <LazyThumbnail
+                      file={file}
+                      alt={fileName(file.path)}
+                      eager
+                      fit="contain"
+                      className="preview-stage-thumb"
+                      showFallbackLabel
+                    />
+                  </div>
+
+                  {canNavigate && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn--icon preview-nav-btn preview-nav-btn--prev pressable"
+                        aria-label="Previous file"
+                        onClick={() => goRelative(-1)}
+                      >
+                        <ChevronLeft size={18} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--icon preview-nav-btn preview-nav-btn--next pressable"
+                        aria-label="Next file"
+                        onClick={() => goRelative(1)}
+                      >
+                        <ChevronRight size={18} />
+                      </button>
+                    </>
+                  )}
+
+                  {file.thumbnail_url && (
+                    <div className="preview-zoom-controls" role="group" aria-label="Image zoom">
+                      <Tooltip content="Zoom out (−)">
+                        <button
+                          type="button"
+                          className="btn btn--icon-sm pressable"
+                          aria-label="Zoom out"
+                          disabled={zoom <= MIN_ZOOM}
+                          onClick={() => setZoom((prev) => Math.max(MIN_ZOOM, Number((prev - 0.25).toFixed(2))))}
+                        >
+                          <ZoomOut size={13} />
+                        </button>
+                      </Tooltip>
+                      <span className="tabular preview-zoom-value">{Math.round(zoom * 100)}%</span>
+                      <Tooltip content="Zoom in (+)">
+                        <button
+                          type="button"
+                          className="btn btn--icon-sm pressable"
+                          aria-label="Zoom in"
+                          disabled={zoom >= MAX_ZOOM}
+                          onClick={() => setZoom((prev) => Math.min(MAX_ZOOM, Number((prev + 0.25).toFixed(2))))}
+                        >
+                          <ZoomIn size={13} />
+                        </button>
+                      </Tooltip>
+                      <Tooltip content="Reset zoom (0)">
+                        <button
+                          type="button"
+                          className="btn btn--sm pressable"
+                          aria-label="Reset zoom"
+                          disabled={zoom === 1}
+                          onClick={() => setZoom(1)}
+                        >
+                          Fit
+                        </button>
+                      </Tooltip>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="preview-side shelf-scroll">
@@ -286,16 +501,20 @@ export function PreviewDialog({
                 )}
 
                 <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingTop: 14, borderTop: "1px solid var(--border-subtle)" }}>
-                  <label htmlFor="preview-inline-notes" className="label-sm">
-                    Personal Notes
-                  </label>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    <label htmlFor="preview-inline-notes" className="label-sm">
+                      Personal Notes
+                    </label>
+                    <SaveStateIndicator state={saveState} savedLabel="Notes saved" compact />
+                  </div>
                   <textarea
                     id="preview-inline-notes"
                     className="textarea"
                     value={notes}
                     onChange={(event) => {
                       setNotes(event.target.value);
-                      onUpdateNotes(file.id, event.target.value);
+                      setDirty(true);
+                      if (saveState === "saved" || saveState === "failed") setSaveState("idle");
                     }}
                     placeholder="Add local context or reminders for this file…"
                   />

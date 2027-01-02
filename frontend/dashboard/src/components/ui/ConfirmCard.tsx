@@ -1,4 +1,5 @@
-import { Check, X } from "lucide-react";
+import { Check, ShieldAlert, X } from "lucide-react";
+import { useState } from "react";
 
 interface PreviewPair {
   label: string;
@@ -14,6 +15,8 @@ interface ConfirmCardProps {
   preview: [PreviewPair, PreviewPair];
   approveLabel: string;
   dismissLabel?: string;
+  /** When set, the destructive action stays disabled until the user types this phrase. */
+  confirmText?: string;
   onApprove: () => void;
   onDismiss: () => void;
 }
@@ -21,6 +24,7 @@ interface ConfirmCardProps {
 /**
  * Inline HITL Safety / Confirmation Card (no blocking modal).
  * Used for duplicate consolidation, cloud opt-in, trash restore, and permanent purge.
+ * Permanent purge can require type-to-confirm as a deliberate safeguard.
  */
 export function ConfirmCard({
   tone,
@@ -30,11 +34,14 @@ export function ConfirmCard({
   preview,
   approveLabel,
   dismissLabel = "Dismiss",
+  confirmText,
   onApprove,
   onDismiss,
 }: ConfirmCardProps) {
+  const [typedConfirm, setTypedConfirm] = useState("");
   const cardModifier = tone === "review" ? "" : ` confirm-card--${tone}`;
   const pillModifier = ` signal-pill--${tone}`;
+  const confirmSatisfied = !confirmText || typedConfirm.trim() === confirmText;
 
   return (
     <article className={`confirm-card${cardModifier}`}>
@@ -62,6 +69,28 @@ export function ConfirmCard({
         ))}
       </div>
 
+      {confirmText && (
+        <label className="confirm-type-field" htmlFor="confirm-card-type-input">
+          <span className="label-sm" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <ShieldAlert size={12} aria-hidden="true" />
+            Type <code className="mono">{confirmText}</code> to confirm permanent deletion
+          </span>
+          <input
+            id="confirm-card-type-input"
+            type="text"
+            className="input mono"
+            value={typedConfirm}
+            autoComplete="off"
+            onChange={(event) => setTypedConfirm(event.target.value)}
+            placeholder={confirmText}
+            aria-describedby="confirm-card-type-hint"
+          />
+          <span id="confirm-card-type-hint" className="muted" style={{ fontSize: "0.72rem" }}>
+            This safeguard prevents accidental irreversible removal.
+          </span>
+        </label>
+      )}
+
       <div className="confirm-card-actions">
         <button type="button" className="btn btn--sm btn--ghost pressable" onClick={onDismiss}>
           <X size={13} aria-hidden="true" />
@@ -70,6 +99,8 @@ export function ConfirmCard({
         <button
           type="button"
           className={`btn btn--sm pressable ${tone === "risk" ? "btn--danger" : "btn--primary"}`}
+          disabled={!confirmSatisfied}
+          aria-describedby="confirm-card-type-hint"
           onClick={onApprove}
         >
           <Check size={13} aria-hidden="true" />

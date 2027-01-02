@@ -162,6 +162,12 @@ h3 {
   transform: scale(0.985);
 }
 
+/* Lenis drives smooth scrolling; native scroll-behavior must not fight its RAF updates. */
+.lenis.lenis-smooth,
+.lenis.lenis-smooth * {
+  scroll-behavior: auto !important;
+}
+
 /* Refined scrollbars */
 .shelf-scroll {
   overflow-y: auto;
@@ -269,15 +275,14 @@ html[data-theme-transition="fade"] * {
   .alive-dot,
   .chat-thinking-dot,
   .pending-delete-shake,
-  .pending-delete-degrade,
-  .pending-delete-pixel-mask,
+  .pending-delete-counter-shake,
+  .pending-delete-counter-row,
   .pending-delete-ring-progress {
     animation: none !important;
   }
 
-  .pending-delete-degrade {
-    opacity: 0.5 !important;
-    filter: grayscale(0.55) !important;
+  .pending-delete-mosaic {
+    display: none !important;
   }
 }
 
@@ -287,7 +292,12 @@ html[data-theme-transition="fade"] * {
     --surface-glass: #121212;
     --surface-glass-strong: #121212;
     --surface-toolbar: #121212;
+    --surface-session-card: #1c1c1c;
+    --surface-session-card-hover: #252525;
+    --surface-session-card-active: #1a1a1a;
+    --surface-glass-hero: #121212;
     --glass-blur: none;
+    --glass-blur-hero: none;
     --border: #555555;
     --border-subtle: #444444;
   }
@@ -296,7 +306,12 @@ html[data-theme-transition="fade"] * {
     --surface-glass: #ffffff;
     --surface-glass-strong: #ffffff;
     --surface-toolbar: #ffffff;
+    --surface-session-card: #eaedf3;
+    --surface-session-card-hover: #e2e6ee;
+    --surface-session-card-active: #dde3ee;
+    --surface-glass-hero: #ffffff;
     --glass-blur: none;
+    --glass-blur-hero: none;
     --border: #b8c0ce;
     --border-subtle: #c6cedb;
   }
@@ -308,7 +323,8 @@ html[data-theme-transition="fade"] * {
   .origin-morph-popover,
   .dock-submenu-card,
   .tree-submenu-popover,
-  .sessions-pinned-panel,
+  .sessions-surface,
+  .session-row,
   .desktop-rail .left-rail-shell,
   .rail-dock-lens,
   .nav-peek-card,

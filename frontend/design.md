@@ -242,8 +242,8 @@ Canonical tokens in `src/styles/tokens.css` and `src/components/ui/KindBadge.tsx
 
 ### History-Aware Routing & Deep Linking
 Managed canonically by `src/lib/appRoutes.ts` and `src/state/WorkspaceContext.tsx`:
-- `/` (`chat` home), `/chat/:sessionId` (session deep link), `/library`, `/search`, `/timeline`, `/links`, `/curation`, `/trash`, `/settings`.
-- Aliases (`/home`, `/chat`, `/index.html`), duplicate/trailing slashes, uppercase view segments, and unknown paths normalize via `replaceState` to canonical paths.
+- `/` (`chat` home), `/chat/:sessionId` (session deep link), `/library`, `/search`, `/timeline`, `/links`, `/manage`, `/settings`.
+- Aliases (`/home`, `/chat`, `/index.html`) and legacy split paths (`/curation`, `/trash`) normalize via `replaceState` to canonical paths.
 - Legacy `#/...` hash URLs migrate cleanly to real paths via `replaceState` while preserving standard `#anchor` fragments.
 - Vite dev/preview serves `index.html` SPA fallback for all deep links.
 
@@ -277,6 +277,8 @@ All motion uses spring physics with a physical settle — **nothing linear, no g
 | `SPRING_BOUNCY` | Momentum/flick releases, toggles, ticks | `{ type: "spring", bounce: 0.2, duration: 0.36 }` |
 | `SPRING_GRAPH` | Smart Links direct-manipulation spring settle | `{ type: "spring", stiffness: 560, damping: 30, mass: 0.9 }` |
 | `SPRING_PEEK` | Origin-Morph hover pop-ups & drop-ups | `{ type: "spring", bounce: 0.08, duration: 0.56 }` |
+| `SPRING_POPOVER` | Smooth hover-popup open (dock submenus, sessions card) | `{ type: "spring", bounce: 0, duration: 0.42 }` |
+| `SPRING_POPOVER_EXIT` | Smooth hover-popup close/retract | `{ type: "spring", bounce: 0, duration: 0.32 }` |
 | `SPRING_MORPH` | Live destination page `.route-morph-frame` expansion | `{ type: "spring", bounce: 0, duration: 0.68 }` |
 | `DOCK_FLOW_SPRING` | Shared floating dock glass lens & active anchor | `{ type: "spring", stiffness: 360, damping: 30, mass: 0.78 }` |
 | `DOCK_GLYPH_SPRING` | Dock icon lift & micro label reveal | `{ type: "spring", stiffness: 400, damping: 30, mass: 0.72 }` |
@@ -292,20 +294,22 @@ All motion uses spring physics with a physical settle — **nothing linear, no g
 
 ### Flowing Dock Lens (Desktop Navbar)
 Full spec: [`FLOWING_DOCK_LENS_EFFECT.md`](FLOWING_DOCK_LENS_EFFECT.md).
-- Render **one shared active anchor** (`.rail-dock-active-anchor`, `36×36px`) and **one shared protruding translucent glass lens** (`.rail-dock-lens`, `66×58px`, `r: 19px`) inside `<nav className="icon-strip-nav--dock">`.
-- Track pointer events on the parent `<nav>` container via closest-button vertical center (`pickClosestDockItem`) so moving across the `12px` gaps never triggers dip-back.
+- Render **one shared active anchor** (`.rail-dock-active-anchor`, `36×36px`) on the selected route at rest, and **one shared protruding translucent glass lens** (`.rail-dock-lens`, `66×58px`, `r: 19px`) that appears **only while hovering** the dock or an engaged hover submenu — never on the selected page at rest.
+- Track pointer events on the full `.icon-strip--dock` capsule via closest-button vertical center (`pickClosestDockItem`) so moving across the `18px` gaps and capsule caps never triggers dip-back or dead hover zones.
 - Measure positions via local `offsetTop + offsetHeight / 2` (never `layoutId`), animating with `DOCK_FLOW_SPRING` and `initial={false}`.
 
 ### Origin-Morph Popovers, Drop-Ups & Live-Page Expansion
 Full spec: [`ORIGIN_MORPH_EFFECT.md`](ORIGIN_MORPH_EFFECT.md).
 - **Opaque from frame 1:** Use solid `--surface-elevated` (`#191919` dark / `#ffffff` light) on arising cards and solid `--ground` on `.route-morph-frame` — no skeletons, no delayed text fades, no translucent bleed while moving.
 - **Active-page hover guard:** Never show a peek widget pop-up for the page the user is already on; moving onto the active icon immediately clears pending/open previews.
-- **Pointer-bridge timers:** `95ms` open (`NAV_HOVER_OPEN_DELAY_MS`) and `140ms` close grace (`NAV_HOVER_CLOSE_DELAY_MS`) with zero-delay retargeting across sibling items.
+- **Hover intent gating:** Dock hover previews wait for `110ms` dwell (`HOVER_INTENT_DWELL_MS`) with `6px` movement tolerance (`HOVER_INTENT_MOVE_TOLERANCE_PX`) before committing, so fast sweeps do not cascade the lens/label/submenu. Committed actions (click, keyboard focus, active route) stay instant. Close grace remains `140ms` (`NAV_HOVER_CLOSE_DELAY_MS`). Hover popup open uses critically damped `SPRING_POPOVER` and close uses `SPRING_POPOVER_EXIT` with a `200ms` opacity fade — never CSS `transition-delay` or an abrupt collapse.
+- **Hover-out-only dismissal for passive exits:** Merely hovering does not close an open submenu; moving the pointer out retracts it. Selecting a dock item or any destination inside a submenu/folder flyout dismisses the hover popover immediately without waiting for hover-out, so the live page expands from the captured popover rect unobstructed. Escape and outside pointerdown also close it.
+- **Sequential hover transitions:** Switching between dock icons or nested folder flyouts waits for the previous popover's exit animation to finish (`onExitComplete`) before mounting the next one, so exit and enter morphs never collide.
 - **Reusable surfaces:** `OriginMorphPopover` for dock submenus & folder/session flyouts (using `ResizeObserver` on a single live node); `OriginMorphDropUp` for the Chat retrieval-mode selector (with scroll-wheel cycling and `clearAboveRef` composer clearance).
-- **Live-page expansion:** Clicking a non-active route or preview card closes the card immediately and mounts the **real** destination page inside `.route-morph-frame` (`z-index: 60`, below the `z-index: 70` dock), animating `left`, `top`, `width`, `height`, and `borderRadius` on `SPRING_MORPH` with exact `main.stage-scroll` padding parity and an `850ms` safety timer. Secondary chrome (e.g., pinned chat sessions) reveals cleanly at `PINNED_SESSIONS_REVEAL_PROGRESS = 0.8`.
+- **Live-page expansion:** Clicking a non-active route or preview card closes the card immediately and mounts the **real** destination page inside `.route-morph-frame` (`z-index: 60`, below the `z-index: 70` dock), animating `left`, `top`, `width`, `height`, and `borderRadius` on `SPRING_MORPH` with exact `main.stage-scroll` padding parity and an `850ms` safety timer. Secondary chrome such as pinned chat sessions is one continuously mounted `SessionsSurface` that morphs from hover geometry to pinned geometry alongside the page expansion.
 
 ### Pending Delete & Inline Undo
-Destructive file/session removals use `usePendingDeletes.ts` (`PENDING_DELETE_DURATION_MS = 6000`) and `PendingDeleteOverlay.tsx` with restrained shake/blur degradation and a non-blocking inline undo pill before finalizing removal.
+Destructive file/session removals use `usePendingDeletes.ts` (`PENDING_DELETE_DURATION_MS = 6000`), `PendingDeleteMosaic.tsx` (`usePixelDeleteCanvas.ts` + `pixelDelete.ts`), and `PendingDeleteOverlay.tsx`: the complete card or row shakes while a canvas overlay sweeps pixel blocks diagonally from the thumbnail’s top-left corner (or the row’s left edge), fading blocks in from the sampled preview and darkening them to solid black (no blur) with a stationary non-blocking inline Undo pill; the black pixel cells burst apart during the final ~680ms before removal commits. Undo immediately stops the shake and overlay, then runs a fast (~360ms) smooth reverse sweep that retreats the black pixels and fades any remaining blocks back to crisp high resolution.
 
 ### Mandatory Accessibility Fallbacks
 - `@media (prefers-reduced-motion: reduce)`: clamp transitions to `120ms` opacity/color fades; disable press scaling, springs, alive pulses, and delete shake (use `springOrInstant()` in JS); render static serene compositions in `AsciiShelfBackdrop`.
@@ -320,8 +324,7 @@ Destructive file/session removals use `usePendingDeletes.ts` (`PENDING_DELETE_DU
 - **Search (`/search`):** Scoped search bar with `Hybrid | Text | Semantic` capsule, collapsible faceted filter column with tabular counts, and clean result rows showing thumbnails/kind badges, matched snippets, `mono` paths, and tabular scores.
 - **Timeline (`/timeline`):** Chronological day wall paired with a vertically synced activity heatmap, magnetic dated scrollbar, inverse-filled selected date, focus-accent today outline, and dense day pop-ups (`scale(0.93)` press + `0.6px` blur).
 - **Smart Links (`/links`):** Full-width subtle dot-grid canvas (`--dot-grid`) with neutral rich media preview nodes, Bezier connectors, autofit + cached positions, wheel zoom, 1:1 Pointer Event pan/drag with `SPRING_GRAPH` settle, and a floating translucent bottom toolbar.
-- **Curation (`/curation`):** Single-line tabular metrics strip, duplicate groups (exact / near-duplicate / versions), reclaimable size breakdown, background job list, muted dismissible insight strips, and inline non-blocking safety `ConfirmCard`s for batch actions.
-- **Trash (`/trash`):** Soft-deleted files with recoverable size, auto-purge countdown (`days_left`), restore actions, and inline confirmation before permanent purge.
+- **Manage (`/manage`):** Single page merging curation and Trash with no entry submenu — the dock's Manage hover is a glanceable widget, not navigation choices. Curation uses an aligned two-column card grid with equal row heights: a combined Storage overview card (indexed total, reclaimable/local-only stats, segmented kind bar, concentric kind/local rings, legend, and Watched folders at the bottom), Review queue, Insights, and Pipeline & audit. Trash is presented below as a separate Library-style file-card grid inside a risk-coded tonal section, with restore actions and inline type-to-confirm permanent delete so growing Trash wraps naturally down the page and never mixes with Curation.
 - **Settings (`/settings`):** Watched Folders management (`WatchedFoldersSection`), monitoring rules (`MonitoringRulesCard` — debounce, pending-deletion TTL, ignore patterns, symlink/hidden toggles), `Appearance & Theme` (`Light | Dark | System`), Hero Backdrop scene picker, and data-source switch (`Live | Preview`).
 - **Global Chrome:** `AgentDock` (floating contextual assistant trigger) and `CommandPalette` (`⌘K` quick jump with glass materialization).
 
@@ -371,11 +374,11 @@ All 7 reference images are renamed and ordered by relevance (ideas only, never l
 
 The dashboard now implements the design system across modular files under `frontend/dashboard/src/`:
 
-- **Styles:** `styles/tokens.css`, `styles/base.css`, `styles/shell.css`, `styles/components.css`, `styles/views.css`, `styles/chat.css` (all themes isolated, Figtree + JetBrains Mono self-hosted via `@fontsource`).
+- **Styles:** `styles/tokens.css`, `styles/base.css`, `styles/shell.css`, `styles/components.css`, `styles/views.css`, `styles/manage.css`, `styles/manage-tiles.css`, `styles/manage-trash.css`, `styles/chat.css` (all themes isolated, Figtree + JetBrains Mono self-hosted via `@fontsource`).
 - **Core libs & state:** `lib/theme.ts`, `lib/motion.ts`, `lib/appRoutes.ts`, `lib/usePendingDeletes.ts`, `lib/useAgentChat.ts`, `lib/api.ts`, `state/WorkspaceContext.tsx`.
 - **Shell & motion components:** `components/shell/LeftRail.tsx`, `OriginMorphPopover.tsx`, `DockSubmenus.tsx`, `SessionsSubmenu.tsx`, `PinnedSessionsPanel.tsx`, `PreviewDialog.tsx`, `CommandPalette.tsx`, `AgentDock.tsx`.
 - **UI primitives:** `components/ui/{BrandMark,ConfirmCard,Dropdown,FileHoverCard,KindBadge,OriginMorphDropUp,PendingDeleteOverlay,SegmentedControl,StatusBadge,Switch,ThemeToggle,Tooltip}.tsx`.
-- **Views & backdrops:** `components/views/{Chat,Library,Search,Timeline,SmartLinks,Curation,Trash,Settings}View.tsx`, `components/chat/AsciiShelfBackdrop.tsx`, and `components/chat/asciiScenes/*`.
+- **Views & backdrops:** `components/views/{Chat,Library,Search,Timeline,SmartLinks,Manage,Settings}View.tsx`, `components/views/manage/*` (bento tiles and separate Trash rail), `components/chat/AsciiShelfBackdrop.tsx`, and `components/chat/asciiScenes/*`.
 - **Current notes:**
   - The dashboard supports both `live` (Go orchestration API) and `preview` data modes while backend endpoints remain scaffolded.
   - `components/shell/NavMorphPortal.tsx` is currently unused (superseded by `OriginMorphPopover.tsx` + `DockSubmenus.tsx`) and can be removed when cleaning up shell code.

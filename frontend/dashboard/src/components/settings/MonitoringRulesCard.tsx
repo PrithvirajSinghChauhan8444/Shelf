@@ -7,6 +7,7 @@ import {
 } from "../../lib/folderMonitoring";
 import type { MonitoringConfig } from "../../types";
 import { Dropdown } from "../ui/Dropdown";
+import { FieldError, FormErrorSummary } from "../ui/FormErrorSummary";
 import { Switch } from "../ui/Switch";
 
 interface MonitoringRulesCardProps {
@@ -16,6 +17,16 @@ interface MonitoringRulesCardProps {
 
 export function MonitoringRulesCard({ config, onChange }: MonitoringRulesCardProps) {
   const [patternDraft, setPatternDraft] = useState("");
+  const [patternError, setPatternError] = useState<string | null>(null);
+
+  const validatePattern = (raw: string): string | null => {
+    const clean = raw.trim();
+    if (!clean) return "Enter a glob pattern to ignore (for example *.log or build/).";
+    if (/\s/.test(clean)) return "Ignore patterns cannot contain spaces.";
+    if (clean.startsWith("/")) return "Use a relative glob, not an absolute path.";
+    if (config.global_ignore_patterns.includes(clean)) return "That pattern is already in the global ignore list.";
+    return null;
+  };
 
   const addPattern = (raw: string) => {
     const clean = raw.trim();
@@ -26,8 +37,14 @@ export function MonitoringRulesCard({ config, onChange }: MonitoringRulesCardPro
   };
 
   const handleSubmitPattern = () => {
+    const error = validatePattern(patternDraft);
+    if (error) {
+      setPatternError(error);
+      return;
+    }
     addPattern(patternDraft);
     setPatternDraft("");
+    setPatternError(null);
   };
 
   const removePattern = (pattern: string) => {
@@ -51,6 +68,19 @@ export function MonitoringRulesCard({ config, onChange }: MonitoringRulesCardPro
         </div>
         <SlidersHorizontal size={16} style={{ color: "var(--ink-muted)" }} aria-hidden="true" />
       </div>
+
+      {patternError && (
+        <FormErrorSummary
+          title="Ignore pattern needs attention"
+          errors={[
+            {
+              fieldId: "global-ignore-pattern-input",
+              label: "Global ignore pattern",
+              message: patternError,
+            },
+          ]}
+        />
+      )}
 
       <div className="settings-grid">
         {/* Timing & Behavior */}
@@ -177,10 +207,14 @@ export function MonitoringRulesCard({ config, onChange }: MonitoringRulesCardPro
 
           <div className="pattern-input-row">
             <input
+              id="global-ignore-pattern-input"
               type="text"
               className="mono"
               value={patternDraft}
-              onChange={(event) => setPatternDraft(event.target.value)}
+              onChange={(event) => {
+                setPatternDraft(event.target.value);
+                if (patternError) setPatternError(null);
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.preventDefault();
@@ -189,6 +223,8 @@ export function MonitoringRulesCard({ config, onChange }: MonitoringRulesCardPro
               }}
               placeholder="Add glob (e.g. *.log, build/, .venv)"
               aria-label="Add global ignore pattern"
+              aria-invalid={Boolean(patternError)}
+              aria-describedby={patternError ? "global-ignore-pattern-error" : undefined}
             />
             <button
               type="button"
@@ -199,6 +235,8 @@ export function MonitoringRulesCard({ config, onChange }: MonitoringRulesCardPro
               Add
             </button>
           </div>
+
+          <FieldError id="global-ignore-pattern-error" message={patternError} />
 
           {quickPatterns.length > 0 && (
             <div className="folder-preset-row">

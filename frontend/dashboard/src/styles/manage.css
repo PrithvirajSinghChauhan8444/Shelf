@@ -1,0 +1,216 @@
+/* ==========================================================================
+   Manage View — Aligned Curation grid + Library-style Trash section
+   ========================================================================== */
+
+.manage-view {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+
+.manage-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.manage-header h1 {
+  line-height: 1.15;
+}
+
+.manage-header p {
+  margin-top: 2px;
+  font-size: 0.8125rem;
+}
+
+.manage-body {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.manage-curation-zone,
+.manage-trash-zone {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.manage-zone-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-height: 26px;
+}
+
+.manage-zone-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.manage-zone-title h2 {
+  font-size: 0.84375rem;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.manage-zone-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--item);
+  color: var(--ink-secondary);
+}
+
+.manage-zone-icon--risk {
+  background: var(--risk-bg);
+  color: var(--risk);
+}
+
+.manage-zone-meta {
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+/* Aligned card rows: grid areas lock every row to the same height. */
+.manage-curation-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-areas:
+    "storage insights"
+    "review jobs";
+  gap: 12px;
+  align-items: stretch;
+}
+
+.manage-tile {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.manage-tile--storage {
+  grid-area: storage;
+}
+
+.manage-tile--insights {
+  grid-area: insights;
+}
+
+.manage-tile--review {
+  grid-area: review;
+}
+
+.manage-tile--jobs {
+  grid-area: jobs;
+}
+
+.manage-tile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.manage-tile-head h2 {
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+}
+
+.manage-tile-head-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+.manage-tile-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.manage-tile-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+.manage-foot-privacy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.manage-inline-empty {
+  font-size: 0.74rem;
+  padding: 6px 2px;
+}
+
+/* Shared tile empty states */
+.manage-tile-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 5px;
+  padding: 26px 12px;
+}
+
+.manage-empty-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.manage-tile-empty p {
+  font-size: 0.72rem;
+  max-width: 34ch;
+}
+
+@media (max-width: 960px) {
+  .manage-curation-grid {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "storage"
+      "review"
+      "insights"
+      "jobs";
+  }
+}
+
+@media (max-width: 560px) {
+  .manage-zone-meta {
+    white-space: normal;
+  }
+}

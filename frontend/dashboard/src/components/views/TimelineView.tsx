@@ -6,14 +6,19 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { fileName, formatBytes, formatDayHeading, formatShortTime } from "../../lib/format";
 import type { PendingDeleteEntry } from "../../lib/usePendingDeletes";
+import { useWorkspace } from "../../state/WorkspaceContext";
+import { useScrollRestoration } from "../../lib/useScrollRestoration";
 import type { FileSummary, FileType } from "../../types";
+import { EmptyState } from "../ui/EmptyState";
 import { FileHoverCard, useFileHoverCard } from "../ui/FileHoverCard";
 import { KindBadge } from "../ui/KindBadge";
+import { LazyThumbnail } from "../ui/LazyThumbnail";
+import { PendingDeleteMosaic } from "../ui/PendingDeleteMosaic";
+import { Skeleton, SkeletonTimeline } from "../ui/Skeleton";
 import { PendingDeleteOverlay } from "../ui/PendingDeleteOverlay";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { Tooltip } from "../ui/Tooltip";
@@ -26,6 +31,7 @@ interface TimelineViewProps {
   onOpenPreview: (fileId: number) => void;
   onUndoFileDelete: (fileId: number) => void;
   isTransitioning?: boolean;
+  loading?: boolean;
 }
 
 const KIND_COLOR: Record<FileType, string> = {
@@ -64,17 +70,22 @@ export function TimelineView({
   onOpenPreview,
   onUndoFileDelete,
   isTransitioning = false,
+  loading = false,
 }: TimelineViewProps) {
-  const [mode, setMode] = useState<"feed" | "dense" | "month">("dense");
+  const { query, lastNavigationSource, navigationSeq, updateQueryParams } = useWorkspace();
+  const initialMode = query.mode === "feed" || query.mode === "dense" || query.mode === "month" ? query.mode : "dense";
+  const initialType = query.type === "image" || query.type === "video" || query.type === "document" || query.type === "audio" ? query.type : "all";
+  const [mode, setMode] = useState<"feed" | "dense" | "month">(initialMode);
   const [rangeWeeks, setRangeWeeks] = useState<"16" | "26">("16");
   const [monthCursor, setMonthCursor] = useState(() => new Date(2026, 11, 1));
   const [focusedDay, setFocusedDay] = useState<string | null>(null);
   const [hoveredHeatDay, setHoveredHeatDay] = useState<string | null>(null);
-  const [filteredDay, setFilteredDay] = useState<string | null>(null);
+  const [filteredDay, setFilteredDay] = useState<string | null>(() => query.day ?? null);
   const [visibleDays, setVisibleDays] = useState<string[]>([]);
   const [activeScrollDay, setActiveScrollDay] = useState<string | null>(null);
   const [isScrolling, setIsScrolling] = useState(false);
-  const [typeFilter, setTypeFilter] = useState<"all" | FileType>("all");
+  const [typeFilter, setTypeFilter] = useState<"all" | FileType>(initialType);
+  const [visibleDayLimit, setVisibleDayLimit] = useState(14);
 
   // Dated scrollbar live state (0..1 normalized scroll position + magnetic detent)
   const [scrollProgress, setScrollProgress] = useState(0);
@@ -84,6 +95,7 @@ export function TimelineView({
   const [snapBump, setSnapBump] = useState(false);
 
   const feedScrollRef = useRef<HTMLDivElement>(null);
+  useScrollRestoration(feedScrollRef, "timeline-feed", mode !== "month");
   const trackRef = useRef<HTMLDivElement>(null);
   const denseTileRefs = useRef<Map<string, HTMLElement>>(new Map());
   const sectionRefs = useRef<Map<string, HTMLElement>>(new Map());
@@ -95,6 +107,31 @@ export function TimelineView({
   const snapBumpTimerRef = useRef<number | null>(null);
 
   const { hover, showHover, hideHover } = useFileHoverCard(260);
+
+  useEffect(() => {
+    if (lastNavigationSource === "replace") return;
+    const nextMode = query.mode === "feed" || query.mode === "dense" || query.mode === "month" ? query.mode : "dense";
+    const nextType = query.type === "image" || query.type === "video" || query.type === "document" || query.type === "audio" ? query.type : "all";
+    setMode(nextMode);
+    setTypeFilter(nextType);
+    setFilteredDay(query.day ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navigationSeq, lastNavigationSource]);
+
+  useEffect(() => {
+    updateQueryParams(
+      {
+        mode: mode === "dense" ? null : mode,
+        type: typeFilter === "all" ? null : typeFilter,
+        day: filteredDay,
+      },
+      { replace: false },
+    );
+  }, [filteredDay, mode, typeFilter, updateQueryParams]);
+
+  useEffect(() => {
+    setVisibleDayLimit(14);
+  }, [typeFilter, filteredDay]);
 
   const todayDate = useMemo(() => new Date(2026, 11, 31), []);
   const todayKey = toLocalDayKey(todayDate);
@@ -132,6 +169,16 @@ export function TimelineView({
     }
     return out;
   }, [groupedDays]);
+
+  const paginatedDays = useMemo(() => groupedDays.slice(0, visibleDayLimit), [groupedDays, visibleDayLimit]);
+  const visibleChronological = useMemo(() => {
+    const out: FileSummary[] = [];
+    for (const [, list] of paginatedDays) {
+      for (const file of list) out.push(file);
+    }
+    return out;
+  }, [paginatedDays]);
+  const remainingDays = Math.max(0, groupedDays.length - paginatedDays.length);
 
   const verticalRows = useMemo(() => {
     const weekCount = rangeWeeks === "26" ? 26 : 16;
@@ -299,7 +346,7 @@ export function TimelineView({
       scroller.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onResize);
     };
-  }, [flatChronological.length, hideHover, isTransitioning, measureTicks, mode, syncVisibleFromGeometry]);
+  }, [flatChronological.length, hideHover, isTransitioning, measureTicks, mode, syncVisibleFromGeometry, visibleDayLimit]);
 
   // Keep active day smoothly visible inside the left heatmap rail
   useEffect(() => {
@@ -517,6 +564,23 @@ export function TimelineView({
     focusedDay ??
     (scrubbing || isScrolling ? primaryDay : null);
 
+  if (loading) {
+    return (
+      <div className="timeline-fixed-shell">
+        <div className="timeline-top-bar">
+          <div className="toolbar-cluster" style={{ gap: 12 }}>
+            <Skeleton width={92} height={22} radius="var(--r-sm)" />
+            <Skeleton width={220} height={28} radius="var(--r-pill)" />
+          </div>
+          <Skeleton width={188} height={30} radius="var(--r-pill)" />
+        </div>
+        <div className="timeline-split-locked">
+          <SkeletonTimeline />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="timeline-fixed-shell">
       {/* SINGLE SLEEK TOP BAR (replaces double navbar + wasted subtitle) */}
@@ -538,6 +602,7 @@ export function TimelineView({
                 type="button"
                 className={`filter-pill pressable${typeFilter === key ? " filter-pill--active" : ""}`}
                 style={{ height: 28, padding: "0 11px", fontSize: "0.75rem" }}
+                aria-pressed={typeFilter === key}
                 onClick={() => setTypeFilter(key)}
               >
                 {label}
@@ -673,26 +738,42 @@ export function TimelineView({
           <div className="timeline-feed-viewport">
             <div ref={feedScrollRef} className="timeline-feed-scroll">
               {flatChronological.length === 0 ? (
-                <div className="empty-card">
-                  <h3>No activity matching this filter</h3>
-                  <p>Select another type pill or clear the active day filter.</p>
-                </div>
+                <EmptyState
+                  title={files.length === 0 ? "Nothing on your timeline yet" : "No activity matching this filter"}
+                  description={
+                    files.length === 0
+                      ? "Files you add to watched folders will appear here grouped by the day they were captured."
+                      : "Try another file type or clear the active day filter to see more of your timeline."
+                  }
+                  actions={
+                    files.length === 0
+                      ? []
+                      : [
+                          {
+                            label: "Clear timeline filters",
+                            primary: true,
+                            onClick: () => {
+                              setTypeFilter("all");
+                              setFilteredDay(null);
+                            },
+                          },
+                        ]
+                  }
+                />
               ) : mode === "dense" ? (
                 <div
                   className={`dense-wall${popDay ? " dense-wall--popping" : ""}`}
                   aria-label="Dense chronological file wall"
                 >
-                  {flatChronological.map((file, index) => {
+                  {visibleChronological.map((file, index) => {
                     const day = file.captured_at ? file.captured_at.slice(0, 10) : "Undated";
                     const isFirstOfDay =
                       index === 0 ||
-                      (flatChronological[index - 1].captured_at?.slice(0, 10) ?? "Undated") !== day;
+                      (visibleChronological[index - 1].captured_at?.slice(0, 10) ?? "Undated") !== day;
                     const isPop = popDay === day;
                     const isDim = Boolean(popDay) && !isPop;
                     const pendingDelete = pendingFileDeletes[file.id];
-                    const tileDurationStyle = pendingDelete
-                      ? ({ "--delete-duration": `${pendingDelete.durationMs}ms` } as CSSProperties)
-                      : undefined;
+                    const isDeleting = Boolean(pendingDelete && !pendingDelete.restoring);
                     return (
                       <div
                         key={file.id}
@@ -703,13 +784,12 @@ export function TimelineView({
                           if (isFirstOfDay && node) denseTileRefs.current.set(day, node);
                           else if (isFirstOfDay) denseTileRefs.current.delete(day);
                         }}
-                        style={tileDurationStyle}
                         className={[
                           "dense-tile pressable-tile",
                           selectedId === file.id ? "dense-tile--selected" : "",
                           isPop && !pendingDelete ? "dense-tile--pulse" : "",
                           isDim && !pendingDelete ? "dense-tile--dim" : "",
-                          pendingDelete ? "file-tile--deleting" : "",
+                          isDeleting ? "file-tile--deleting pending-delete-shake" : "",
                         ]
                           .filter(Boolean)
                           .join(" ")}
@@ -731,23 +811,13 @@ export function TimelineView({
                           }
                         }}
                       >
-                        <div
-                          className={`pending-delete-stage${pendingDelete ? " pending-delete-shake" : ""}`}
-                          style={{ display: "grid", placeItems: "center" }}
-                        >
-                          <div
-                            className={pendingDelete ? "pending-delete-degrade" : undefined}
-                            style={{ width: "100%", height: "100%", display: "grid", placeItems: "center" }}
-                          >
-                            {file.thumbnail_url ? (
-                              <img src={file.thumbnail_url} alt={fileName(file.path)} loading="lazy" />
-                            ) : (
-                              <KindBadge kind={file.file_type} size="lg" />
-                            )}
-                          </div>
-                          {pendingDelete && <span className="pending-delete-pixel-mask" aria-hidden="true" />}
-                        </div>
-                        {!pendingDelete && (
+                        <LazyThumbnail
+                          file={file}
+                          alt={fileName(file.path)}
+                          eager={index < 8}
+                          sizes="(max-width: 640px) 50vw, 180px"
+                        />
+                        {!isDeleting && (
                           <>
                             <span className="dense-badge">
                               <KindBadge kind={file.file_type} size="sm" />
@@ -762,9 +832,19 @@ export function TimelineView({
                             </span>
                           </>
                         )}
+                        {pendingDelete && (
+                          <PendingDeleteMosaic
+                            entry={pendingDelete}
+                            sources={[file.thumbnail_url]}
+                            seed={file.content_hash ?? file.path}
+                          />
+                        )}
                         <AnimatePresence>
-                          {pendingDelete && (
-                            <div className="pending-delete-overlay" onClick={(event) => event.stopPropagation()}>
+                          {isDeleting && pendingDelete && (
+                            <div
+                              className="pending-delete-overlay pending-delete-counter-shake"
+                              onClick={(event) => event.stopPropagation()}
+                            >
                               <PendingDeleteOverlay
                                 compact
                                 entry={pendingDelete}
@@ -780,7 +860,7 @@ export function TimelineView({
                 </div>
               ) : (
                 <div className="timeline-feed">
-                  {groupedDays.map(([day, dayFiles]) => {
+                  {paginatedDays.map(([day, dayFiles]) => {
                     const isInView = popDay === day || visibleDays.includes(day);
                     const isPulsed = focusedDay === day || (isScrolling && primaryDay === day);
                     return (
@@ -804,16 +884,13 @@ export function TimelineView({
                         <div className="file-grid">
                           {dayFiles.map((file) => {
                             const pendingDelete = pendingFileDeletes[file.id];
-                            const tileDurationStyle = pendingDelete
-                              ? ({ "--delete-duration": `${pendingDelete.durationMs}ms` } as CSSProperties)
-                              : undefined;
+                            const isDeleting = Boolean(pendingDelete && !pendingDelete.restoring);
                             return (
                               <article
                                 key={file.id}
                                 role="button"
                                 tabIndex={0}
-                                style={tileDurationStyle}
-                                className={`file-tile pressable-tile${selectedId === file.id ? " file-tile--selected" : ""}${pendingDelete ? " file-tile--deleting" : ""}`}
+                                className={`file-tile pressable-tile${selectedId === file.id ? " file-tile--selected" : ""}${isDeleting ? " file-tile--deleting pending-delete-shake" : ""}`}
                                 onPointerEnter={(event) => {
                                   if (!pendingDelete) showHover(file, event.currentTarget);
                                 }}
@@ -833,54 +910,50 @@ export function TimelineView({
                                 }}
                               >
                                 <div className="file-tile-media">
-                                  <div
-                                    className={`pending-delete-stage${pendingDelete ? " pending-delete-shake" : ""}`}
-                                  >
-                                    <div
-                                      className={pendingDelete ? "pending-delete-degrade" : undefined}
-                                      style={{ width: "100%", height: "100%" }}
-                                    >
-                                      {file.thumbnail_url ? (
-                                        <img src={file.thumbnail_url} alt={fileName(file.path)} loading="lazy" />
-                                      ) : (
-                                        <div style={{ width: "100%", height: "100%", display: "grid", placeItems: "center" }}>
-                                          <KindBadge kind={file.file_type} size="md" />
-                                        </div>
-                                      )}
-                                    </div>
-                                    {pendingDelete && <span className="pending-delete-pixel-mask" aria-hidden="true" />}
-                                  </div>
-                                  {!pendingDelete && (
+                                  <LazyThumbnail
+                                    file={file}
+                                    alt={fileName(file.path)}
+                                    sizes="(max-width: 640px) 50vw, 260px"
+                                  />
+                                  {!isDeleting && (
                                     <div className="file-tile-overlay">
                                       <span />
                                       <KindBadge kind={file.file_type} size="sm" />
                                     </div>
                                   )}
-                                  <AnimatePresence>
-                                    {pendingDelete && (
-                                      <PendingDeleteOverlay
-                                        entry={pendingDelete}
-                                        label={fileName(file.path)}
-                                        onUndo={() => onUndoFileDelete(file.id)}
-                                      />
-                                    )}
-                                  </AnimatePresence>
+                                  {pendingDelete && (
+                                    <PendingDeleteMosaic
+                                      entry={pendingDelete}
+                                      sources={[file.thumbnail_url]}
+                                      seed={file.content_hash ?? file.path}
+                                    />
+                                  )}
                                 </div>
                                 <div className="file-tile-body">
                                   <span
                                     className="file-tile-name"
                                     style={{
-                                      opacity: pendingDelete ? 0.55 : 1,
+                                      opacity: isDeleting ? 0.55 : 1,
                                       transition: "opacity 240ms var(--shelf-ease-out)",
                                     }}
                                   >
                                     {fileName(file.path)}
                                   </span>
                                   <div className="file-tile-meta tabular">
-                                    <span>{pendingDelete ? "Moving to Trash…" : formatShortTime(file.captured_at) || "—"}</span>
-                                    <span>{pendingDelete ? "" : formatBytes(file.size_bytes)}</span>
+                                    <span>{isDeleting ? "Moving to Trash…" : formatShortTime(file.captured_at) || "—"}</span>
+                                    <span>{isDeleting ? "" : formatBytes(file.size_bytes)}</span>
                                   </div>
                                 </div>
+                                <AnimatePresence>
+                                  {isDeleting && pendingDelete && (
+                                    <PendingDeleteOverlay
+                                      entry={pendingDelete}
+                                      label={fileName(file.path)}
+                                      shakeCounter="card"
+                                      onUndo={() => onUndoFileDelete(file.id)}
+                                    />
+                                  )}
+                                </AnimatePresence>
                               </article>
                             );
                           })}
@@ -888,6 +961,20 @@ export function TimelineView({
                       </section>
                     );
                   })}
+                </div>
+              )}
+              {remainingDays > 0 && (
+                <div className="load-more-row timeline-load-more">
+                  <span className="muted tabular" style={{ fontSize: "0.76rem" }}>
+                    Showing {paginatedDays.length} of {groupedDays.length} days
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn--sm btn--primary pressable"
+                    onClick={() => setVisibleDayLimit((prev) => prev + 14)}
+                  >
+                    Load older days (+{Math.min(14, remainingDays)})
+                  </button>
                 </div>
               )}
             </div>

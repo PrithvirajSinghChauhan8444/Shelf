@@ -50,6 +50,18 @@ export function formatShortTime(iso?: string): string {
   });
 }
 
+export function formatRelativeUpdated(epochMs: number, now = Date.now()): string {
+  const deltaSeconds = Math.max(0, Math.round((now - epochMs) / 1000));
+  if (deltaSeconds < 10) return "just now";
+  if (deltaSeconds < 60) return `${deltaSeconds}s ago`;
+  const minutes = Math.floor(deltaSeconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
 export function formatDayHeading(isoKey: string): string {
   if (isoKey === "Undated") return "Undated";
   const date = new Date(`${isoKey}T12:00:00Z`);

@@ -14,9 +14,9 @@ const ROUTE_LABEL: Record<NavRoute, string> = {
   chat: "Chat",
   timeline: "Timeline",
   links: "Smart Links",
-  curation: "Curation",
-  trash: "Trash",
+  manage: "Manage",
   settings: "Settings",
+  not_found: "Not found",
 };
 
 export function routeContextLabel(route: NavRoute): string {
@@ -37,17 +37,11 @@ export function starterPromptsForRoute(route: NavRoute): string[] {
         "Group my Shelf architecture notes and media",
         "Find items related to the design review audio",
       ];
-    case "curation":
+    case "manage":
       return [
         "Which duplicates can I safely clean up?",
         "Compare my resume versions",
-        "Show the largest files in my library",
-      ];
-    case "trash":
-      return [
         "What is currently waiting in Trash?",
-        "Check if any documents are expiring soon",
-        "Summarize my active local library",
       ];
     case "settings":
       return [
@@ -404,7 +398,7 @@ export function buildSeedSessions(): ChatSession[] {
       created_at: minsAgo(1440),
       updated_at: minsAgo(1320),
       pinned: false,
-      route_context: "curation",
+      route_context: "manage",
       mode: "text",
       messages: [
         {
@@ -413,7 +407,7 @@ export function buildSeedSessions(): ChatSession[] {
           content: "Which 2026 personal documents stay local-only?",
           created_at: minsAgo(1324),
           mode: "text",
-          context_label: "Curation",
+          context_label: "Manage",
         },
         {
           id: "a-seed-3",

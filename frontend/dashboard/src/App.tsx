@@ -1,8 +1,12 @@
+import { gsap } from "gsap";
 import { Menu } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -11,17 +15,18 @@ import { AgentDock } from "./components/shell/AgentDock";
 import { CommandPalette } from "./components/shell/CommandPalette";
 import { LeftRail } from "./components/shell/LeftRail";
 import { buildNavPreviews } from "./components/shell/navPreviewData";
-import { PinnedSessionsPanel } from "./components/shell/PinnedSessionsPanel";
 import { PreviewDialog } from "./components/shell/PreviewDialog";
+import { OnboardingWizard } from "./components/settings/OnboardingWizard";
+import type { SetupProgress } from "./components/settings/OnboardingChecklist";
+import type { NewWatchedFolderInput } from "./components/settings/WatchedFoldersSection";
+import { Banner } from "./components/ui/Banner";
+import { BatchResultReport } from "./components/ui/BatchResultReport";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
+import { ShortcutsCheatSheet } from "./components/ui/ShortcutsCheatSheet";
+import { Skeleton, SkeletonFileGrid } from "./components/ui/Skeleton";
+import type { SaveState } from "./components/ui/SaveStateIndicator";
 import type { ConnectionState } from "./components/ui/StatusBadge";
-import { ChatView } from "./components/views/ChatView";
-import { CurationView } from "./components/views/CurationView";
-import { LibraryView } from "./components/views/LibraryView";
-import { SearchView } from "./components/views/SearchView";
-import { SettingsView } from "./components/views/SettingsView";
-import { SmartLinksView } from "./components/views/SmartLinksView";
-import { TimelineView } from "./components/views/TimelineView";
-import { TrashView } from "./components/views/TrashView";
+import { NotFoundView } from "./components/views/NotFoundView";
 import {
   fetchFile,
   fetchFiles,
@@ -29,6 +34,8 @@ import {
   regenerateThumbnail,
   reprocessPath,
   searchFiles,
+  updateFileFavorite,
+  updateFileNotes,
 } from "./lib/api";
 import {
   DEFAULT_FILE_TYPES,
@@ -39,17 +46,21 @@ import {
   savePreviewFolders,
   updateFolderById,
 } from "./lib/folderMonitoring";
-import type { NewWatchedFolderInput } from "./components/settings/WatchedFoldersSection";
-import { fileName } from "./lib/format";
+import { describeError, runOptimisticUpdate } from "./lib/optimistic";
+import { fileName, formatRelativeUpdated } from "./lib/format";
 import {
   captureMorphRect,
-  computeMorphProgress,
-  PINNED_SESSIONS_REVEAL_PROGRESS,
   prefersReducedMotion,
-  SPRING_MORPH,
   SPRING_SMOOTH,
   type MorphRect,
 } from "./lib/motion";
+import {
+  PREFERENCE_KEYS,
+  readBooleanPreference,
+  readJsonPreference,
+  writeBooleanPreference,
+  writeJsonPreference,
+} from "./lib/preferences";
 import {
   buildPreviewDetailsMap,
   PREVIEW_DUPLICATES,
@@ -62,6 +73,7 @@ import {
   PREVIEW_TAGS,
   PREVIEW_TRASH,
 } from "./lib/previewLibrary";
+import { ROUTE_LOADERS, prefetchRoutesOnIdle } from "./lib/routePrefetch";
 import {
   applyThemePreference,
   readThemePreference,
@@ -72,11 +84,19 @@ import {
   saveBackdropScene,
 } from "./components/chat/asciiScenes/asciiSceneTypes";
 import { useAgentChat } from "./lib/useAgentChat";
+import { useDebouncedValue } from "./lib/useDebouncedValue";
+import { useOnlineStatus } from "./lib/useOnlineStatus";
+import { useOverlayLayer } from "./lib/useOverlayLayer";
+import { useScrollRestoration } from "./lib/useScrollRestoration";
+import { useSmoothScroll } from "./lib/useSmoothScroll";
 import { PENDING_DELETE_DURATION_MS, usePendingDeletes } from "./lib/usePendingDeletes";
 import { useWorkspace, type NavigateOptions } from "./state/WorkspaceContext";
 import type {
+  BatchItemResult,
+  BatchReportEntry,
   DataSourceMode,
   FileDetails,
+  FileType,
   FileSummary,
   HomeBackdropScene,
   MonitoringConfig,
@@ -90,13 +110,47 @@ import type {
   WatchedFolder,
 } from "./types";
 
+const LibraryView = lazy(ROUTE_LOADERS.library);
+const SearchView = lazy(ROUTE_LOADERS.search);
+const ChatView = lazy(ROUTE_LOADERS.chat);
+const TimelineView = lazy(ROUTE_LOADERS.timeline);
+const SmartLinksView = lazy(ROUTE_LOADERS.links);
+const ManageView = lazy(ROUTE_LOADERS.manage);
+const SettingsView = lazy(ROUTE_LOADERS.settings);
+
+const LIVE_CACHE_KEY = "shelf_live_files_cache_v1";
+
+function RouteLoadingFallback() {
+  return (
+    <div className="view-stack route-loading-fallback" role="status" aria-busy="true" aria-label="Loading view">
+      <div className="section-head">
+        <Skeleton width={144} height={24} radius="var(--r-sm)" />
+        <Skeleton width={120} height={28} radius="var(--r-pill)" />
+      </div>
+      <Skeleton width={220} height={30} radius="var(--r-pill)" />
+      <SkeletonFileGrid count={6} />
+      <span className="sr-only">Loading view…</span>
+    </div>
+  );
+}
+
+const ROUTE_MORPH_DURATION_S = 0.68;
+const ROUTE_REVEAL_DURATION_S = 0.38;
+const ROUTE_ANIMATION_EASE = "power3.out";
+const REDUCED_ROUTE_DURATION_S = 0.12;
+
 export default function App() {
+  useSmoothScroll();
+  const online = useOnlineStatus();
   const {
     route,
     chatSessionId,
     lastNavigationSource,
     navigationSeq,
+    query,
+    requestedPath,
     navigate: navigateWorkspace,
+    updateQueryParams,
     openChatSession,
     syncChatSessionInUrl,
   } = useWorkspace();
@@ -111,6 +165,8 @@ export default function App() {
   const routeMorphSeqRef = useRef(0);
   const [dataSource, setDataSource] = useState<DataSourceMode>("preview");
   const stageRef = useRef<HTMLElement>(null);
+  const routeFrameRef = useRef<HTMLDivElement>(null);
+  const isRouteMorphing = routeMorph !== null && routeMorph.route === route;
 
   // Live API state
   const [apiConnection, setApiConnection] = useState<ConnectionState>("connecting");
@@ -118,6 +174,31 @@ export default function App() {
   const [liveFiles, setLiveFiles] = useState<FileSummary[]>([]);
   const [liveLoading, setLiveLoading] = useState(true);
   const [liveError, setLiveError] = useState<string | null>(null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [aiDegraded, setAiDegraded] = useState(false);
+  const [batchReport, setBatchReport] = useState<BatchReportEntry | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [missingChatSessionId, setMissingChatSessionId] = useState<string | null>(null);
+  const [wizardOpen, setWizardOpen] = useState(() =>
+    !readBooleanPreference(PREFERENCE_KEYS.onboardingComplete, false),
+  );
+  const [checklistProgress, setChecklistProgress] = useState<SetupProgress>(() =>
+    readJsonPreference<SetupProgress>(PREFERENCE_KEYS.onboardingChecklist, {
+      configured: false,
+      scanned: false,
+      searched: false,
+      themeChosen: false,
+    }),
+  );
+  const [settingsSaveState, setSettingsSaveState] = useState<SaveState>("idle");
+  const settingsSaveTimerRef = useRef<number | null>(null);
+  const scanTimersRef = useRef<Map<string, number>>(new Map());
+  const searchSeqRef = useRef(0);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const lastSearchSignatureRef = useRef("");
+  const pendingGoChordRef = useRef<{ key: string; at: number } | null>(null);
+  const drawerRef = useRef<HTMLDivElement | null>(null);
 
   // Interactive preview library state (mutated cleanly on client actions)
   const [previewDetails, setPreviewDetails] = useState<Record<number, FileDetails>>(() =>
@@ -133,14 +214,16 @@ export default function App() {
   const [trashItems, setTrashItems] = useState<TrashRecord[]>(PREVIEW_TRASH);
 
   // Navigation & selection
-  const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
-  const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [selectedFolder, setSelectedFolder] = useState<string | null>(() => query.folder ?? null);
+  const [selectedTag, setSelectedTag] = useState<string | null>(() => query.tag ?? null);
   const [selectedId, setSelectedId] = useState<number | null>(PREVIEW_FILES[0].id);
   const [previewDialogId, setPreviewDialogId] = useState<number | null>(null);
 
   // Search state
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchMode, setSearchMode] = useState<SearchMode>("hybrid");
+  const [searchQuery, setSearchQuery] = useState(() => query.q ?? "");
+  const [searchMode, setSearchMode] = useState<SearchMode>(() =>
+    query.mode === "text" || query.mode === "semantic" ? query.mode : "hybrid",
+  );
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
   const [searchAnswer, setSearchAnswer] = useState<string | undefined>(undefined);
@@ -158,21 +241,11 @@ export default function App() {
       return false;
     }
   });
-  const [chatPinnedReady, setChatPinnedReady] = useState(true);
-  const [pinnedMorphOrigin, setPinnedMorphOrigin] = useState<MorphRect | null>(null);
-  const chatPinnedReadyRef = useRef(true);
   const desktopChatBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  const revealPinnedSessions = useCallback(() => {
-    if (chatPinnedReadyRef.current) return;
-    chatPinnedReadyRef.current = true;
-    setChatPinnedReady(true);
-  }, []);
-
-  const toggleSessionsPinned = useCallback((fromMorphRect?: MorphRect | null) => {
+  const toggleSessionsPinned = useCallback(() => {
     setSessionsPinned((prev) => {
       const next = !prev;
-      setPinnedMorphOrigin(next ? fromMorphRect ?? null : null);
       try {
         window.localStorage.setItem("shelf_sessions_pinned_v1", String(next));
       } catch {
@@ -187,14 +260,73 @@ export default function App() {
 
   // Settings & Toast
   const [engine, setEngine] = useState<ProcessingEngine>("local_llm");
-  const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    undo?: () => void;
+    tone?: "info" | "success" | "error";
+  } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
-  const showToast = useCallback((message: string, undo?: () => void) => {
-    setToast({ message, undo });
-    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), undo ? 4800 : 2600);
+  const showToast = useCallback(
+    (message: string, undo?: () => void, tone: "info" | "success" | "error" = "info") => {
+      setToast({ message, undo, tone });
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = window.setTimeout(() => setToast(null), undo ? 4800 : 2600);
+    },
+    [],
+  );
+
+  const updateChecklistProgress = useCallback((patch: Partial<SetupProgress>) => {
+    setChecklistProgress((prev) => {
+      const next = { ...prev, ...patch };
+      writeJsonPreference(PREFERENCE_KEYS.onboardingChecklist, next);
+      return next;
+    });
   }, []);
+
+  const markSettingsSaving = useCallback(() => {
+    setSettingsSaveState("saving");
+    if (settingsSaveTimerRef.current !== null) window.clearTimeout(settingsSaveTimerRef.current);
+    settingsSaveTimerRef.current = window.setTimeout(() => {
+      setSettingsSaveState("saved");
+    }, 480);
+  }, []);
+
+  useOverlayLayer({
+    open: leftDrawerOpen,
+    onEscape: () => setLeftDrawerOpen(false),
+    containerRef: drawerRef,
+    lockScroll: true,
+  });
+
+  useScrollRestoration(
+    stageRef,
+    route,
+    route !== "timeline" && route !== "chat" && route !== "links",
+  );
+
+  useEffect(() => {
+    const cancel = prefetchRoutesOnIdle([
+      "library",
+      "search",
+      "timeline",
+      "links",
+      "manage",
+      "settings",
+      "chat",
+    ]);
+    return cancel;
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (settingsSaveTimerRef.current !== null) window.clearTimeout(settingsSaveTimerRef.current);
+      scanTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+      scanTimersRef.current.clear();
+      searchAbortRef.current?.abort();
+    },
+    [],
+  );
 
   // Keep theme preference synchronized with system changes when set to Auto
   useEffect(() => {
@@ -208,49 +340,90 @@ export default function App() {
 
   const handleThemeChange = useCallback((nextPref: ThemePreference) => {
     transitionThemePreference(nextPref, () => setThemePref(nextPref));
-  }, []);
+    updateChecklistProgress({ themeChosen: true });
+  }, [updateChecklistProgress]);
 
   const handleBackdropSceneChange = useCallback((nextScene: HomeBackdropScene) => {
     setBackdropScene(nextScene);
     saveBackdropScene(nextScene);
   }, []);
 
-  // Probe live Go orchestration API honestly
-  useEffect(() => {
-    let cancelled = false;
-    fetchStatus()
-      .then((nextStatus) => {
-        if (cancelled) return;
-        setStatus(nextStatus);
-        setApiConnection("online");
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setApiConnection("offline");
-      });
-
-    fetchFiles()
-      .then((res) => {
-        if (cancelled) return;
-        setLiveFiles(res.files);
-        if (res.files.length > 0) {
-          setDataSource("live");
-          setSelectedId(res.files[0].id);
-        }
-      })
-      .catch((reason: unknown) => {
-        if (!cancelled) {
-          setLiveError(reason instanceof Error ? reason.message : "Orchestration API is unreachable");
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLiveLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
+  // Stale-while-revalidate: hydrate cached live data instantly, then refresh.
+  const refreshLiveData = useCallback(async (signal?: AbortSignal) => {
+    setRefreshing(true);
+    try {
+      const nextStatus = await fetchStatus(signal);
+      if (signal?.aborted) return;
+      setStatus(nextStatus);
+      setApiConnection("online");
+      const res = await fetchFiles({ limit: 100, signal });
+      if (signal?.aborted) return;
+      setLiveFiles(res.files);
+      setLiveError(null);
+      const savedAt = Date.now();
+      setLastUpdatedAt(savedAt);
+      writeJsonPreference(LIVE_CACHE_KEY, { files: res.files, savedAt });
+      if (res.files.length > 0) {
+        setDataSource("live");
+        setSelectedId((prev) => {
+          if (prev !== null && res.files.some((file) => file.id === prev)) return prev;
+          return res.files[0].id;
+        });
+      }
+    } catch (reason: unknown) {
+      if (signal?.aborted) return;
+      if (reason instanceof DOMException && reason.name === "AbortError") return;
+      setApiConnection("offline");
+      const cached = readJsonPreference<{ files: FileSummary[]; savedAt: number } | null>(
+        LIVE_CACHE_KEY,
+        null,
+      );
+      if (cached && Array.isArray(cached.files) && cached.files.length > 0) {
+        // Stale-while-revalidate: keep the cached library visible with a stale indicator.
+        setLiveError(null);
+        setLastUpdatedAt(cached.savedAt);
+      } else {
+        setLiveError(describeError(reason, "Orchestration API is unreachable"));
+      }
+    } finally {
+      if (!signal?.aborted) {
+        setRefreshing(false);
+        setLiveLoading(false);
+      }
+    }
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const cached = readJsonPreference<{ files: FileSummary[]; savedAt: number } | null>(
+      LIVE_CACHE_KEY,
+      null,
+    );
+    if (cached && Array.isArray(cached.files) && cached.files.length > 0) {
+      setLiveFiles(cached.files);
+      setLastUpdatedAt(cached.savedAt);
+      setDataSource("live");
+      setSelectedId((prev) =>
+        prev !== null && cached.files.some((file) => file.id === prev)
+          ? prev
+          : cached.files[0].id,
+      );
+      setLiveLoading(false);
+    }
+    void refreshLiveData(controller.signal);
+    return () => controller.abort();
+  }, [refreshLiveData]);
+
+  const handleRetryConnection = useCallback(() => {
+    setApiConnection("connecting");
+    setLiveError(null);
+    setAiDegraded(false);
+    void refreshLiveData();
+  }, [refreshLiveData]);
+
+  const lastUpdatedLabel = lastUpdatedAt
+    ? formatRelativeUpdated(lastUpdatedAt)
+    : null;
 
   // Fetch file details when in Live mode
   useEffect(() => {
@@ -333,30 +506,22 @@ export default function App() {
     }
 
     if (route === "chat") {
-      if (lastNavigationSource === "popstate") {
-        chatPinnedReadyRef.current = true;
-        setChatPinnedReady(true);
-        setPinnedMorphOrigin(null);
-      }
       if (lastNavigationSource === "initial" || lastNavigationSource === "popstate") {
         if (chatSessionId) {
           const exists = agentChat.sessions.some((item) => item.id === chatSessionId);
           if (exists) {
             agentChat.selectSession(chatSessionId);
+            setMissingChatSessionId(null);
           } else {
             agentChat.openHome();
-            syncChatSessionInUrl(null, { replace: true });
-            showToast("Chat session not found — opened Chat home");
+            setMissingChatSessionId(chatSessionId);
           }
         } else {
           agentChat.openHome();
+          setMissingChatSessionId(null);
         }
       }
       agentChat.setDockOpen(false);
-    } else if (lastNavigationSource === "popstate") {
-      chatPinnedReadyRef.current = false;
-      setChatPinnedReady(false);
-      setPinnedMorphOrigin(null);
     }
   }, [
     agentChat,
@@ -376,15 +541,66 @@ export default function App() {
     [activeFiles, agentChat.focusedFileId],
   );
 
-  // Global keyboard shortcuts (Cmd/Ctrl+K, Cmd/Ctrl+J for Agent, [)
+  // Deep-link + Back/Forward filter hydration from the URL query string.
+  useEffect(() => {
+    if (lastNavigationSource === "replace") return;
+    if (route === "library") {
+      setSelectedFolder(query.folder ?? null);
+      setSelectedTag(query.tag ?? null);
+    }
+    if (route === "search") {
+      setSearchQuery(query.q ?? "");
+      const urlMode = query.mode;
+      if (urlMode === "hybrid" || urlMode === "text" || urlMode === "semantic") {
+        setSearchMode(urlMode);
+      }
+    }
+    if (route !== "chat") {
+      setMissingChatSessionId(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navigationSeq, lastNavigationSource, route]);
+
+  useEffect(() => {
+    if (route !== "chat") {
+      setMissingChatSessionId(null);
+      return;
+    }
+    if (!chatSessionId) {
+      setMissingChatSessionId(null);
+      return;
+    }
+    if (agentChat.sessions.some((session) => session.id === chatSessionId)) {
+      setMissingChatSessionId(null);
+    }
+  }, [agentChat.sessions, chatSessionId, route]);
+
+  const handleSelectFolder = useCallback(
+    (path: string | null) => {
+      setSelectedFolder(path);
+      updateQueryParams({ folder: path }, { replace: false });
+    },
+    [updateQueryParams],
+  );
+
+  const handleSelectTag = useCallback(
+    (tag: string | null) => {
+      setSelectedTag(tag);
+      updateQueryParams({ tag }, { replace: false });
+    },
+    [updateQueryParams],
+  );
+
+  // Global keyboard shortcuts: ⌘/Ctrl+K, ⌘/Ctrl+J, ?, [, and g-prefixed navigation.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      const meta = event.metaKey || event.ctrlKey;
+      if (meta && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setCommandOpen((open) => !open);
         return;
       }
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "j") {
+      if (meta && event.key.toLowerCase() === "j") {
         event.preventDefault();
         if (route === "chat") {
           setCommandOpen(false);
@@ -394,15 +610,47 @@ export default function App() {
         return;
       }
       const target = event.target as HTMLElement | null;
-      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const typing =
+        target &&
+        (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable);
+      if (typing || meta || event.altKey) return;
+      if (event.key === "?") {
+        if (!commandOpen) {
+          event.preventDefault();
+          setShortcutsOpen((open) => !open);
+        }
+        return;
+      }
       if (event.key === "[") {
         setLeftExpanded((prev) => !prev);
+        return;
+      }
+      const now = Date.now();
+      const pending = pendingGoChordRef.current;
+      if (pending && now - pending.at < 900) {
+        const destination = {
+          l: "library",
+          s: "search",
+          t: "timeline",
+          c: "chat",
+          e: "settings",
+        } as const;
+        const routeKey = event.key.toLowerCase() as keyof typeof destination;
+        if (destination[routeKey]) {
+          event.preventDefault();
+          pendingGoChordRef.current = null;
+          navigateWorkspace(destination[routeKey]);
+          return;
+        }
+      }
+      if (event.key.toLowerCase() === "g") {
+        pendingGoChordRef.current = { key: event.key, at: now };
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [agentChat, route]);
+  }, [agentChat, commandOpen, navigateWorkspace, route]);
+
   const connectionDetail =
     dataSource === "preview"
       ? apiConnection === "online"
@@ -422,28 +670,48 @@ export default function App() {
       : null;
 
   const runSearch = useCallback(
-    async (explicitQuery?: string) => {
-      const q = (explicitQuery ?? searchQuery).trim();
+    async (explicitQuery: string, options?: { force?: boolean }) => {
+      const q = explicitQuery.trim();
+      const signature = `${dataSource}|${q}|${searchMode}`;
+      if (!options?.force && signature === lastSearchSignatureRef.current) return;
+      searchAbortRef.current?.abort();
+      const seq = searchSeqRef.current + 1;
+      searchSeqRef.current = seq;
+      lastSearchSignatureRef.current = signature;
+
       if (!q) {
+        lastSearchSignatureRef.current = "";
         setSearchResults(null);
         setSearchAnswer(undefined);
         setSearchCitations([]);
+        setSearching(false);
         return;
       }
 
+      updateChecklistProgress({ searched: true });
+
       if (dataSource === "live") {
+        const controller = new AbortController();
+        searchAbortRef.current = controller;
         setSearching(true);
         try {
-          const response = await searchFiles(q, 20, searchMode);
+          const response = await searchFiles(q, 20, searchMode, controller.signal);
+          if (seq !== searchSeqRef.current) return;
           setSearchResults(response.results);
           setSearchAnswer(response.answer);
           setSearchCitations(response.citations ?? []);
+          setAiDegraded(false);
         } catch (reason: unknown) {
+          if (reason instanceof DOMException && reason.name === "AbortError") return;
+          if (seq !== searchSeqRef.current) return;
+          lastSearchSignatureRef.current = "";
           setSearchResults([]);
           setSearchAnswer(undefined);
-          showToast(reason instanceof Error ? reason.message : "Search request failed");
+          setSearchCitations([]);
+          setAiDegraded(true);
+          showToast(describeError(reason, "Search request failed"), undefined, "error");
         } finally {
-          setSearching(false);
+          if (seq === searchSeqRef.current) setSearching(false);
         }
         return;
       }
@@ -480,6 +748,7 @@ export default function App() {
         .sort((a, b) => b.score - a.score);
 
       setSearchResults(scored);
+      setSearching(false);
       if (scored.length > 0) {
         const citedIds = scored.slice(0, 3).map((item) => item.file_id);
         setSearchCitations(citedIds);
@@ -494,21 +763,62 @@ export default function App() {
         setSearchAnswer(undefined);
       }
     },
-    [dataSource, previewDetails, previewFiles, searchMode, searchQuery, showToast],
+    [dataSource, previewDetails, previewFiles, searchMode, showToast, updateChecklistProgress],
   );
 
-  // Actions
-  const handleToggleFavorite = (fileId: number) => {
-    if (dataSource === "live") {
-      showToast("Favorite persistence arrives with SQLite write API");
-      return;
-    }
-    setPreviewDetails((prev) => {
-      const target = prev[fileId];
-      if (!target) return prev;
-      return { ...prev, [fileId]: { ...target, favorite: !target.favorite } };
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 300);
+
+  // Debounced search-as-you-type with stale-response cancellation.
+  useEffect(() => {
+    if (route !== "search") return;
+    void runSearch(debouncedSearchQuery);
+  }, [debouncedSearchQuery, route, runSearch]);
+
+  // Keep search query and mode deep-linkable in the URL.
+  useEffect(() => {
+    if (route !== "search") return;
+    updateQueryParams({
+      q: debouncedSearchQuery.trim() || null,
+      mode: searchMode === "hybrid" ? null : searchMode,
     });
-  };
+  }, [debouncedSearchQuery, searchMode, route, updateQueryParams]);
+
+  // Actions (optimistic updates roll back cleanly if a write fails)
+  const handleToggleFavorite = useCallback(
+    (fileId: number) => {
+      if (dataSource === "preview") {
+        setPreviewDetails((prev) => {
+          const target = prev[fileId];
+          if (!target) return prev;
+          return { ...prev, [fileId]: { ...target, favorite: !target.favorite } };
+        });
+        return;
+      }
+      const liveTarget = liveFiles.find((file) => file.id === fileId);
+      const detailTarget = liveSelectedDetails?.id === fileId ? liveSelectedDetails : null;
+      if (!liveTarget && !detailTarget) return;
+      const nextFavorite = !(detailTarget?.favorite ?? liveTarget?.favorite ?? false);
+      const applyFavorite = (favorite: boolean) => {
+        setLiveFiles((prev) =>
+          prev.map((item) => (item.id === fileId ? { ...item, favorite } : item)),
+        );
+        setLiveSelectedDetails((prev) =>
+          prev && prev.id === fileId ? { ...prev, favorite } : prev,
+        );
+      };
+      void runOptimisticUpdate({
+        apply: () => applyFavorite(nextFavorite),
+        revert: () => applyFavorite(!nextFavorite),
+        commit: async () => {
+          await updateFileFavorite(fileId, nextFavorite);
+        },
+        onError: (error) => {
+          showToast(describeError(error, "Couldn’t update favorite"), undefined, "error");
+        },
+      });
+    },
+    [dataSource, liveFiles, liveSelectedDetails, showToast],
+  );
 
   const handleAddTag = (fileId: number, tag: string) => {
     if (dataSource === "live") {
@@ -542,14 +852,33 @@ export default function App() {
     });
   };
 
-  const handleUpdateNotes = (fileId: number, notes: string) => {
-    if (dataSource === "live") return;
-    setPreviewDetails((prev) => {
-      const target = prev[fileId];
-      if (!target) return prev;
-      return { ...prev, [fileId]: { ...target, notes } };
-    });
-  };
+  const handleUpdateNotes = useCallback(
+    async (fileId: number, notes: string) => {
+      if (dataSource === "preview") {
+        setPreviewDetails((prev) => {
+          const target = prev[fileId];
+          if (!target) return prev;
+          return { ...prev, [fileId]: { ...target, notes } };
+        });
+        return;
+      }
+      const previousNotes = liveSelectedDetails?.id === fileId ? liveSelectedDetails.notes ?? "" : "";
+      const applyNotes = (nextNotes: string) => {
+        setLiveSelectedDetails((prev) =>
+          prev && prev.id === fileId ? { ...prev, notes: nextNotes } : prev,
+        );
+      };
+      applyNotes(notes);
+      try {
+        await updateFileNotes(fileId, notes);
+      } catch (error) {
+        applyNotes(previousNotes);
+        showToast(describeError(error, "Couldn’t save notes"), undefined, "error");
+        throw error;
+      }
+    },
+    [dataSource, liveSelectedDetails, showToast],
+  );
 
   const commitTrashFile = useCallback(
     (fileId: number) => {
@@ -611,9 +940,9 @@ export default function App() {
           ...prev,
         ]);
       }
-      if (selectedFolder === folder.path) setSelectedFolder(null);
+      if (selectedFolder === folder.path) handleSelectFolder(null);
     },
-    [previewDetails, previewFolders, selectedFolder],
+    [handleSelectFolder, previewDetails, previewFolders, selectedFolder],
   );
 
   const {
@@ -646,6 +975,131 @@ export default function App() {
     if (!previewFolders.some((item) => item.id === folderId)) return;
     scheduleFolderDelete(folderId);
   };
+
+  const handleBatchFavorite = useCallback(
+    async (ids: number[]) => {
+      if (dataSource === "preview") {
+        const existingIds = ids.filter((id) => Boolean(previewDetails[id]));
+        setPreviewDetails((prev) => {
+          const next = { ...prev };
+          for (const id of existingIds) {
+            if (next[id]) next[id] = { ...next[id], favorite: true };
+          }
+          return next;
+        });
+        const failed: BatchItemResult[] = ids
+          .filter((id) => !previewDetails[id])
+          .map((id) => ({
+            file_id: id,
+            ok: false,
+            error_code: "E_NOT_FOUND",
+            error_reason: "File is no longer in the active library",
+          }));
+        setBatchReport({
+          operation: "Favorite",
+          total: ids.length,
+          succeeded: existingIds.length,
+          failed,
+        });
+        showToast(
+          failed.length > 0
+            ? `Favorited ${existingIds.length} of ${ids.length} files`
+            : `Favorited ${existingIds.length} file${existingIds.length === 1 ? "" : "s"}`,
+          undefined,
+          failed.length > 0 ? "error" : "success",
+        );
+        return;
+      }
+
+      const previousFavorite = new Map<number, boolean>();
+      for (const id of ids) {
+        const target = liveFiles.find((file) => file.id === id);
+        previousFavorite.set(id, Boolean(target?.favorite));
+      }
+      setLiveFiles((prev) =>
+        prev.map((file) => (ids.includes(file.id) ? { ...file, favorite: true } : file)),
+      );
+      const results = await Promise.allSettled(ids.map((id) => updateFileFavorite(id, true)));
+      const failedIds = new Set<number>();
+      const failed: BatchItemResult[] = [];
+      results.forEach((result, index) => {
+        if (result.status === "rejected") {
+          const id = ids[index];
+          failedIds.add(id);
+          const reason = result.reason as { code?: string } | null;
+          failed.push({
+            file_id: id,
+            ok: false,
+            error_code: reason?.code ?? "write_failed",
+            error_reason: describeError(result.reason, "Request failed"),
+          });
+        }
+      });
+      if (failedIds.size > 0) {
+        setLiveFiles((prev) =>
+          prev.map((file) =>
+            failedIds.has(file.id)
+              ? { ...file, favorite: previousFavorite.get(file.id) ?? false }
+              : file,
+          ),
+        );
+      }
+      const succeeded = ids.length - failed.length;
+      setBatchReport({ operation: "Favorite", total: ids.length, succeeded, failed });
+      showToast(
+        failed.length > 0
+          ? `Favorited ${succeeded} of ${ids.length} files`
+          : `Favorited ${succeeded} file${succeeded === 1 ? "" : "s"}`,
+        undefined,
+        failed.length > 0 ? "error" : "success",
+      );
+    },
+    [dataSource, liveFiles, previewDetails, showToast],
+  );
+
+  const handleBatchTrash = useCallback(
+    (ids: number[]) => {
+      if (dataSource === "preview") {
+        const existingIds = ids.filter((id) => Boolean(previewDetails[id]));
+        existingIds.forEach((id) => scheduleFileDelete(id));
+        const failed: BatchItemResult[] = ids
+          .filter((id) => !previewDetails[id])
+          .map((id) => ({
+            file_id: id,
+            ok: false,
+            error_code: "E_NOT_FOUND",
+            error_reason: "File is no longer in the active library",
+          }));
+        setBatchReport({
+          operation: "Move to Trash",
+          total: ids.length,
+          succeeded: existingIds.length,
+          failed,
+        });
+        showToast(
+          `Moving ${existingIds.length} file${existingIds.length === 1 ? "" : "s"} to Trash — undo inline before removal`,
+          undefined,
+          failed.length > 0 ? "error" : "info",
+        );
+        return;
+      }
+      const failed: BatchItemResult[] = ids.map((id) => ({
+        file_id: id,
+        ok: false,
+        error_code: "E_PHASE2_WRITE",
+        error_reason: "Trash write endpoint arrives with Phase 2 API",
+      }));
+      setBatchReport({ operation: "Move to Trash", total: ids.length, succeeded: 0, failed });
+      showToast("Trash API arrives with Phase 2", undefined, "error");
+    },
+    [dataSource, previewDetails, scheduleFileDelete, showToast],
+  );
+
+  useEffect(() => {
+    if (!batchReport) return;
+    const timer = window.setTimeout(() => setBatchReport(null), 10_000);
+    return () => window.clearTimeout(timer);
+  }, [batchReport]);
 
   const handleRestoreTrash = (fileId: number) => {
     const item = trashItems.find((row) => row.file_id === fileId);
@@ -742,18 +1196,22 @@ export default function App() {
         watching: true,
         last_scan: "Pending scan",
         recursive: input.recursive,
-        file_types: DEFAULT_FILE_TYPES,
+        file_types: input.file_types?.length ? input.file_types : DEFAULT_FILE_TYPES,
         ignore_patterns: [],
         source: "user",
       };
       setActiveFoldersState((prev) => [...prev, nextFolder]);
+      updateChecklistProgress({ configured: true });
+      markSettingsSaving();
       showToast(
         dataSource === "live"
           ? `Added ${nextFolder.path} (local UI draft until API endpoint ships)`
           : `Now monitoring ${nextFolder.path}`,
+        undefined,
+        "success",
       );
     },
-    [dataSource, setActiveFoldersState, showToast],
+    [dataSource, markSettingsSaving, setActiveFoldersState, showToast, updateChecklistProgress],
   );
 
   const handleUpdateWatchedFolder = useCallback(
@@ -761,8 +1219,20 @@ export default function App() {
       setActiveFoldersState((prev) =>
         updateFolderById(prev, folderId, (folder) => ({ ...folder, ...patch })),
       );
+      const isScanPatch = "scanning" in patch || "scan_progress" in patch;
+      if (!isScanPatch) {
+        markSettingsSaving();
+        if (
+          "privacy" in patch ||
+          "file_types" in patch ||
+          "recursive" in patch ||
+          "ignore_patterns" in patch
+        ) {
+          updateChecklistProgress({ configured: true });
+        }
+      }
     },
-    [setActiveFoldersState],
+    [markSettingsSaving, setActiveFoldersState, updateChecklistProgress],
   );
 
   const handleRemoveWatchedFolder = useCallback(
@@ -772,7 +1242,8 @@ export default function App() {
       const target = targetIndex >= 0 ? list[targetIndex] : null;
       if (!target) return;
       setActiveFoldersState((prev) => prev.filter((item) => item.id !== folderId));
-      if (selectedFolder === target.path) setSelectedFolder(null);
+      if (selectedFolder === target.path) handleSelectFolder(null);
+      markSettingsSaving();
       showToast(`Stopped monitoring ${target.path}`, () => {
         setActiveFoldersState((prev) => {
           if (prev.some((item) => item.id === target.id)) return prev;
@@ -783,7 +1254,16 @@ export default function App() {
         setToast(null);
       });
     },
-    [dataSource, liveFolders, previewFolders, selectedFolder, setActiveFoldersState, showToast],
+    [
+      dataSource,
+      handleSelectFolder,
+      liveFolders,
+      markSettingsSaving,
+      previewFolders,
+      selectedFolder,
+      setActiveFoldersState,
+      showToast,
+    ],
   );
 
   const handleRescanFolder = useCallback(
@@ -792,33 +1272,69 @@ export default function App() {
       const target = list.find((item) => item.id === folderId);
       if (!target) return;
 
-      handleUpdateWatchedFolder(folderId, { scanning: true });
+      const existingTimer = scanTimersRef.current.get(folderId);
+      if (existingTimer !== undefined) window.clearInterval(existingTimer);
+      updateChecklistProgress({ scanned: true });
+      handleUpdateWatchedFolder(folderId, { scanning: true, scan_progress: dataSource === "live" ? undefined : 0 });
 
       if (dataSource === "live") {
         reprocessPath(target.path)
           .then((res) => {
-            handleUpdateWatchedFolder(folderId, { scanning: false, last_scan: "Queued" });
-            showToast(`Rescan queued (${res.job_id})`);
+            handleUpdateWatchedFolder(folderId, {
+              scanning: false,
+              scan_progress: undefined,
+              last_scan: "Queued",
+            });
+            showToast(`Rescan queued (${res.job_id})`, undefined, "success");
           })
           .catch((reason: unknown) => {
-            handleUpdateWatchedFolder(folderId, { scanning: false });
-            showToast(reason instanceof Error ? reason.message : "Rescan endpoint unavailable");
+            handleUpdateWatchedFolder(folderId, { scanning: false, scan_progress: undefined });
+            showToast(describeError(reason, "Rescan endpoint unavailable"), undefined, "error");
           });
         return;
       }
 
-      window.setTimeout(() => {
-        handleUpdateWatchedFolder(folderId, { scanning: false, last_scan: "Just now" });
-        showToast(`Rescanned ${target.path}`);
-      }, 650);
+      let progress = 0;
+      const timer = window.setInterval(() => {
+        progress = Math.min(100, progress + 11 + Math.round(Math.random() * 7));
+        if (progress >= 100) {
+          window.clearInterval(timer);
+          scanTimersRef.current.delete(folderId);
+          handleUpdateWatchedFolder(folderId, {
+            scanning: false,
+            scan_progress: undefined,
+            last_scan: "Just now",
+          });
+          showToast(`Rescanned ${target.path}`, undefined, "success");
+          return;
+        }
+        handleUpdateWatchedFolder(folderId, { scan_progress: progress });
+      }, 75);
+      scanTimersRef.current.set(folderId, timer);
     },
-    [dataSource, handleUpdateWatchedFolder, liveFolders, previewFolders, showToast],
+    [
+      dataSource,
+      handleUpdateWatchedFolder,
+      liveFolders,
+      previewFolders,
+      showToast,
+      updateChecklistProgress,
+    ],
   );
 
   const handleRescanAllFolders = useCallback(() => {
     const list = dataSource === "live" ? liveFolders : previewFolders;
     if (list.length === 0) return;
-    setActiveFoldersState((prev) => prev.map((folder) => ({ ...folder, scanning: true })));
+    const existingAllTimer = scanTimersRef.current.get("__all__");
+    if (existingAllTimer !== undefined) window.clearInterval(existingAllTimer);
+    updateChecklistProgress({ scanned: true });
+    setActiveFoldersState((prev) =>
+      prev.map((folder) => ({
+        ...folder,
+        scanning: true,
+        scan_progress: dataSource === "live" ? undefined : 0,
+      })),
+    );
 
     if (dataSource === "live") {
       void Promise.allSettled(list.map((folder) => reprocessPath(folder.path))).then((results) => {
@@ -827,6 +1343,7 @@ export default function App() {
           prev.map((folder) => ({
             ...folder,
             scanning: false,
+            scan_progress: undefined,
             last_scan: succeeded > 0 ? "Queued" : folder.last_scan,
           })),
         );
@@ -834,22 +1351,74 @@ export default function App() {
           succeeded > 0
             ? `Queued rescan for ${succeeded}/${list.length} folders`
             : "Rescan endpoint unavailable on orchestration API",
+          undefined,
+          succeeded > 0 ? "success" : "error",
         );
       });
       return;
     }
 
-    window.setTimeout(() => {
+    let progress = 0;
+    const timer = window.setInterval(() => {
+      progress = Math.min(100, progress + 10 + Math.round(Math.random() * 8));
+      if (progress >= 100) {
+        window.clearInterval(timer);
+        scanTimersRef.current.delete("__all__");
+        setActiveFoldersState((prev) =>
+          prev.map((folder) => ({
+            ...folder,
+            scanning: false,
+            scan_progress: undefined,
+            last_scan: "Just now",
+          })),
+        );
+        showToast(`Rescanned ${list.length} watched folders`, undefined, "success");
+        return;
+      }
       setActiveFoldersState((prev) =>
-        prev.map((folder) => ({ ...folder, scanning: false, last_scan: "Just now" })),
+        prev.map((folder) => ({ ...folder, scan_progress: progress })),
       );
-      showToast(`Rescanned ${list.length} watched folders`);
-    }, 750);
-  }, [dataSource, liveFolders, previewFolders, setActiveFoldersState, showToast]);
+    }, 80);
+    scanTimersRef.current.set("__all__", timer);
+  }, [
+    dataSource,
+    liveFolders,
+    previewFolders,
+    setActiveFoldersState,
+    showToast,
+    updateChecklistProgress,
+  ]);
 
-  const handleUpdateMonitoringConfig = useCallback((patch: Partial<MonitoringConfig>) => {
-    setMonitoringConfig((prev) => ({ ...prev, ...patch }));
+  const handleApplyScanScope = useCallback(
+    (fileTypes: FileType[], recursive: boolean) => {
+      setActiveFoldersState((prev) =>
+        prev.map((folder) => ({ ...folder, file_types: fileTypes, recursive })),
+      );
+      updateChecklistProgress({ configured: true });
+      markSettingsSaving();
+    },
+    [markSettingsSaving, setActiveFoldersState, updateChecklistProgress],
+  );
+
+  const handleWizardComplete = useCallback(() => {
+    writeBooleanPreference(PREFERENCE_KEYS.onboardingComplete, true);
+    setWizardOpen(false);
+    showToast("Setup complete — Shelf is ready to browse", undefined, "success");
+  }, [showToast]);
+
+  const handleWizardSkip = useCallback(() => {
+    writeBooleanPreference(PREFERENCE_KEYS.onboardingComplete, true);
+    setWizardOpen(false);
   }, []);
+
+  const handleUpdateMonitoringConfig = useCallback(
+    (patch: Partial<MonitoringConfig>) => {
+      setMonitoringConfig((prev) => ({ ...prev, ...patch }));
+      markSettingsSaving();
+      updateChecklistProgress({ configured: true });
+    },
+    [markSettingsSaving, updateChecklistProgress],
+  );
 
   const indexedCount = activeFiles.filter((file) => file.indexed !== false).length;
 
@@ -890,6 +1459,7 @@ export default function App() {
 
   const navigateTo = useCallback(
     (next: NavRoute, fromMorphRect?: MorphRect | null, options?: NavigateOptions) => {
+      setMissingChatSessionId(null);
       const reduced = prefersReducedMotion();
       const stageEl = stageRef.current;
       const baseRect = fromMorphRect ? captureMorphRect(stageEl, 0) : null;
@@ -913,18 +1483,7 @@ export default function App() {
       }
 
       if (next === "chat") {
-        // Keep the pinned panel open when already on Chat (e.g. clicking New or a session).
-        if (route !== "chat") {
-          setPinnedMorphOrigin(null);
-          const readyImmediately = reduced;
-          chatPinnedReadyRef.current = readyImmediately;
-          setChatPinnedReady(readyImmediately);
-        }
         agentChat.setDockOpen(false);
-      } else {
-        chatPinnedReadyRef.current = false;
-        setChatPinnedReady(false);
-        setPinnedMorphOrigin(null);
       }
 
       navigateWorkspace(next, options);
@@ -932,24 +1491,74 @@ export default function App() {
     [agentChat, navigateWorkspace, route],
   );
 
+  // Clear leftover GSAP morph geometry only after React has committed the
+  // frame back to document flow. Clearing before the class swap leaves a
+  // fixed-position frame with auto bounds for a frame, causing a visible flicker.
+  useLayoutEffect(() => {
+    if (isRouteMorphing) return;
+    const frame = routeFrameRef.current;
+    if (!frame) return;
+    gsap.set(frame, { clearProps: "left,top,height,borderRadius,opacity" });
+  }, [isRouteMorphing]);
+
+  useLayoutEffect(() => {
+    const frame = routeFrameRef.current;
+    if (!frame) return;
+    const reduced = prefersReducedMotion();
+    const activeMorph =
+      routeMorph !== null && routeMorph.route === route ? routeMorph : null;
+
+    const timeline = gsap.timeline({
+      onComplete: () => {
+        if (activeMorph) {
+          setRouteMorph((curr) => (curr?.id === activeMorph.id ? null : curr));
+        } else {
+          gsap.set(frame, { clearProps: "opacity,transform" });
+        }
+      },
+    });
+
+    if (activeMorph) {
+      const { fromRect, toRect } = activeMorph;
+      gsap.set(frame, {
+        left: fromRect.left,
+        top: fromRect.top,
+        width: fromRect.width,
+        height: fromRect.height,
+        borderRadius: fromRect.borderRadius,
+        opacity: 1,
+      });
+      timeline.to(frame, {
+        left: toRect.left,
+        top: toRect.top,
+        width: toRect.width,
+        height: toRect.height,
+        borderRadius: 0,
+        duration: reduced ? REDUCED_ROUTE_DURATION_S : ROUTE_MORPH_DURATION_S,
+        ease: ROUTE_ANIMATION_EASE,
+      });
+    } else {
+      gsap.set(frame, { opacity: 0, y: reduced ? 0 : 6 });
+      timeline.to(frame, {
+        opacity: 1,
+        y: 0,
+        duration: reduced ? REDUCED_ROUTE_DURATION_S : ROUTE_REVEAL_DURATION_S,
+        ease: ROUTE_ANIMATION_EASE,
+      });
+    }
+
+    return () => {
+      timeline.kill();
+    };
+  }, [route]);
+
   useEffect(() => {
     if (!routeMorph) return;
     const timer = window.setTimeout(() => {
-      if (routeMorph.route === "chat") {
-        revealPinnedSessions();
-      }
       setRouteMorph((curr) => (curr?.id === routeMorph.id ? null : curr));
     }, 850);
     return () => window.clearTimeout(timer);
-  }, [revealPinnedSessions, routeMorph]);
-
-  useEffect(() => {
-    if (route !== "chat" || chatPinnedReady) return;
-    // Fallback so the pinned panel still reveals if animation frames are throttled.
-    const fallbackMs = routeMorph?.route === "chat" ? 760 : 420;
-    const timer = window.setTimeout(revealPinnedSessions, fallbackMs);
-    return () => window.clearTimeout(timer);
-  }, [chatPinnedReady, revealPinnedSessions, route, routeMorph]);
+  }, [routeMorph]);
 
   const makeRail = (expandedState: boolean, enableHoverPeek = true) => (
     <LeftRail
@@ -969,17 +1578,16 @@ export default function App() {
       selectedFolder={selectedFolder}
       selectedTag={selectedTag}
       onSelectFolder={(path) => {
-        setSelectedFolder(path);
+        handleSelectFolder(path);
         setLeftDrawerOpen(false);
       }}
       onSelectTag={(tag) => {
-        setSelectedTag(tag);
+        handleSelectTag(tag);
         setLeftDrawerOpen(false);
       }}
       counts={{
         library: activeFiles.length,
-        curation: dataSource === "live" ? 0 : PREVIEW_DUPLICATES.length,
-        trash: dataSource === "live" ? 0 : trashItems.length,
+        manage: dataSource === "live" ? 0 : PREVIEW_DUPLICATES.length + trashItems.length,
         links: dataSource === "live" ? 0 : PREVIEW_SMART_NODES.length,
         indexed: indexedCount,
       }}
@@ -1017,39 +1625,20 @@ export default function App() {
     />
   );
 
-  const isRouteMorphing = routeMorph !== null && routeMorph.route === route;
   const isFlushRoute = route === "links" || route === "timeline" || route === "chat";
   const isSequentialMorphRoute = route === "library" || route === "timeline";
-  const showPinnedSessions = sessionsPinned && route === "chat" && chatPinnedReady;
 
   return (
     <div className="workspace-outer">
       <div
-        className={`workspace-shell${showPinnedSessions ? " workspace-shell--sessions-pinned" : ""}`}
+        className="workspace-shell"
       >
+        <a href="#main-content" className="skip-link">
+          Skip to main content
+        </a>
         <div className="desktop-rail">
           {makeRail(leftExpanded, true)}
         </div>
-
-        <PinnedSessionsPanel
-          open={showPinnedSessions}
-          anchorRef={desktopChatBtnRef}
-          originOverride={pinnedMorphOrigin}
-          sessions={agentChat.sessions}
-          activeSessionId={agentChat.activeSession?.id ?? null}
-          onTogglePinned={() => toggleSessionsPinned()}
-          onSelectSession={(sessionId) => {
-            agentChat.setFocusedFileId(null);
-            agentChat.selectSession(sessionId);
-            openChatSession(sessionId);
-          }}
-          onCreateSession={() => {
-            agentChat.openHome();
-            openChatSession(null);
-          }}
-          onTogglePinSession={agentChat.togglePinSession}
-          onDeleteSession={handleDeleteChatSession}
-        />
 
         <div className="center-column">
           {/* Mobile-only compact menu button (desktop has zero top navbar!) */}
@@ -1062,7 +1651,61 @@ export default function App() {
             <Menu size={16} />
           </button>
 
+          <div className="system-banner-stack" aria-label="Connection and service status">
+            {!online && (
+              <Banner
+                tone="risk"
+                title="You’re offline"
+                live="assertive"
+                action={{ label: "Retry", onClick: handleRetryConnection }}
+              >
+                Showing cached library data. Changes wait until your connection returns.
+              </Banner>
+            )}
+            {online && apiConnection === "offline" && (
+              <Banner
+                tone="risk"
+                title="Reconnecting to local service"
+                live="polite"
+                action={{ label: "Retry now", onClick: handleRetryConnection }}
+              >
+                Can’t reach the Go orchestration service; retrying with exponential backoff and
+                jitter.{" "}
+                {dataSource === "preview"
+                  ? "Interactive preview data remains available."
+                  : "Showing the last cached library while reconnecting."}
+              </Banner>
+            )}
+            {online && apiConnection === "connecting" && liveLoading && (
+              <Banner tone="review" title="Connecting to local service…" live="polite">
+                Checking orchestration status and loading your library.
+              </Banner>
+            )}
+            {online && aiDegraded && (
+              <Banner
+                tone="review"
+                title="Degraded mode · AI service unavailable"
+                live="polite"
+                action={{
+                  label: "Retry AI",
+                  onClick: () => {
+                    setAiDegraded(false);
+                    if (route === "search" && searchQuery.trim()) {
+                      void runSearch(searchQuery, { force: true });
+                    }
+                  },
+                }}
+              >
+                Local browsing and cached results stay available; semantic search and answer
+                generation are paused until the retrieval service reconnects.
+              </Banner>
+            )}
+          </div>
+
           <main
+            id="main-content"
+            tabIndex={-1}
+            aria-label="Workspace content"
             ref={stageRef}
             className={
               route === "links"
@@ -1072,8 +1715,9 @@ export default function App() {
                   : "stage-scroll shelf-scroll"
             }
           >
-            <motion.div
+            <div
               key={route}
+              ref={routeFrameRef}
               className={
                 isRouteMorphing
                   ? `route-morph-frame ${
@@ -1085,55 +1729,6 @@ export default function App() {
                     }`
                   : undefined
               }
-              initial={
-                isRouteMorphing
-                  ? {
-                      left: routeMorph.fromRect.left,
-                      top: routeMorph.fromRect.top,
-                      width: routeMorph.fromRect.width,
-                      height: routeMorph.fromRect.height,
-                      borderRadius: routeMorph.fromRect.borderRadius,
-                      opacity: 1,
-                    }
-                  : { opacity: 0, y: 6 }
-              }
-              animate={
-                isRouteMorphing
-                  ? {
-                      left: routeMorph.toRect.left,
-                      top: routeMorph.toRect.top,
-                      width: routeMorph.toRect.width,
-                      height: routeMorph.toRect.height,
-                      borderRadius: 0,
-                      opacity: 1,
-                    }
-                  : { opacity: 1, y: 0 }
-              }
-              transition={isRouteMorphing ? SPRING_MORPH : SPRING_SMOOTH}
-              onUpdate={(latest) => {
-                if (route !== "chat" || chatPinnedReadyRef.current) return;
-                if (isRouteMorphing) {
-                  if (
-                    computeMorphProgress(latest, routeMorph.fromRect, routeMorph.toRect) >=
-                    PINNED_SESSIONS_REVEAL_PROGRESS
-                  ) {
-                    revealPinnedSessions();
-                  }
-                  return;
-                }
-                const opacity = typeof latest.opacity === "number" ? latest.opacity : Number.parseFloat(String(latest.opacity));
-                if (Number.isFinite(opacity) && opacity >= PINNED_SESSIONS_REVEAL_PROGRESS) {
-                  revealPinnedSessions();
-                }
-              }}
-              onAnimationComplete={() => {
-                if (route === "chat") {
-                  revealPinnedSessions();
-                }
-                if (isRouteMorphing) {
-                  setRouteMorph((curr) => (curr?.id === routeMorph.id ? null : curr));
-                }
-              }}
               style={
                 !isRouteMorphing
                   ? isFlushRoute
@@ -1167,6 +1762,8 @@ export default function App() {
                       : { width: "100%" }
                 }
               >
+                <ErrorBoundary key={route} label="This view">
+                  <Suspense fallback={<RouteLoadingFallback />}>
                 {route === "library" && (
                   <LibraryView
                     files={activeFiles}
@@ -1176,8 +1773,8 @@ export default function App() {
                     selectedId={selectedId}
                     selectedFolder={selectedFolder}
                     selectedTag={selectedTag}
-                    onSelectFolder={setSelectedFolder}
-                    onSelectTag={setSelectedTag}
+                    onSelectFolder={handleSelectFolder}
+                    onSelectTag={handleSelectTag}
                     onSelectFile={(id) => {
                       setSelectedId(id);
                     }}
@@ -1192,16 +1789,28 @@ export default function App() {
                     onUndoFolderDelete={undoFolderDelete}
                     pendingFileDeletes={pendingFileDeletes}
                     pendingFolderDeletes={pendingFolderDeletes}
-                    onBatchTrash={(ids) => ids.forEach(handleTrashFile)}
-                    onBatchFavorite={(ids) => ids.forEach(handleToggleFavorite)}
+                    onBatchTrash={handleBatchTrash}
+                    onBatchFavorite={(ids) => void handleBatchFavorite(ids)}
                     onBatchCurate={(ids) => {
-                      showToast(`Prepared curation prompt for ${ids.length} files`);
+                      setBatchReport({
+                        operation: "Curate",
+                        total: ids.length,
+                        succeeded: ids.length,
+                        failed: [],
+                      });
+                      showToast(`Prepared curation prompt for ${ids.length} files`, undefined, "success");
                       navigateTo("search");
                     }}
                     onSwitchToPreview={() => {
                       setDataSource("preview");
                       setSelectedId(PREVIEW_FILES[0].id);
                     }}
+                    onRetry={handleRetryConnection}
+                    onRefresh={() => void refreshLiveData()}
+                    refreshing={refreshing}
+                    lastUpdatedLabel={lastUpdatedLabel}
+                    onOpenSettings={() => navigateTo("settings")}
+                    onOpenWizard={() => setWizardOpen(true)}
                     isLiveEmpty={dataSource === "live" && !liveLoading && !liveError && liveFiles.length === 0}
                     isTransitioning={isRouteMorphing}
                   />
@@ -1219,7 +1828,7 @@ export default function App() {
                     tags={activeTags}
                     onQueryChange={setSearchQuery}
                     onModeChange={setSearchMode}
-                    onSubmitSearch={(explicit) => void runSearch(explicit)}
+                    onSubmitSearch={(explicit) => void runSearch(explicit ?? searchQuery, { force: true })}
                     onSelectFile={(id) => {
                       setSelectedId(id);
                       setPreviewDialogId(id);
@@ -1231,7 +1840,27 @@ export default function App() {
                   />
                 )}
 
-                {route === "chat" && (
+                {route === "chat" && missingChatSessionId && (
+                  <NotFoundView
+                    title="Chat session not found"
+                    description="This chat deep link points to a session that was deleted or never saved on this device."
+                    requestedPath={`/chat/${encodeURIComponent(missingChatSessionId)}`}
+                    onGoHome={() => {
+                      setMissingChatSessionId(null);
+                      navigateTo("chat", null, { chatSessionId: null });
+                    }}
+                    onGoLibrary={() => {
+                      setMissingChatSessionId(null);
+                      navigateTo("library");
+                    }}
+                    onGoSearch={() => {
+                      setMissingChatSessionId(null);
+                      navigateTo("search");
+                    }}
+                  />
+                )}
+
+                {route === "chat" && !missingChatSessionId && (
                   <ChatView
                     sessions={agentChat.sessions}
                     activeSession={agentChat.activeSession}
@@ -1268,7 +1897,7 @@ export default function App() {
                     onOpenInSearch={(q) => {
                       setSearchQuery(q);
                       navigateTo("search");
-                      window.setTimeout(() => void runSearch(q), 25);
+                      void runSearch(q, { force: true });
                     }}
                   />
                 )}
@@ -1285,6 +1914,7 @@ export default function App() {
                     }}
                     onUndoFileDelete={undoFileDelete}
                     isTransitioning={isRouteMorphing}
+                    loading={dataSource === "live" && liveLoading}
                   />
                 )}
 
@@ -1303,24 +1933,19 @@ export default function App() {
                   />
                 )}
 
-                {route === "curation" && (
-                  <CurationView
+                {route === "manage" && (
+                  <ManageView
                     files={activeFiles}
                     folders={activeFolders}
                     duplicates={dataSource === "live" ? [] : PREVIEW_DUPLICATES}
                     jobs={dataSource === "live" ? [] : PREVIEW_JOBS}
                     insights={dataSource === "live" ? [] : PREVIEW_INSIGHTS}
+                    trashItems={dataSource === "live" ? [] : trashItems}
                     onApproveDuplicate={() => showToast("Duplicate consolidation queued cleanly")}
                     onDismissDuplicate={() => showToast("Suggestion dismissed")}
                     onOpenSettings={() => navigateTo("settings")}
-                  />
-                )}
-
-                {route === "trash" && (
-                  <TrashView
-                    items={dataSource === "live" ? [] : trashItems}
-                    onRestore={handleRestoreTrash}
-                    onPurge={handlePurgeTrash}
+                    onRestoreTrash={handleRestoreTrash}
+                    onPurgeTrash={handlePurgeTrash}
                   />
                 )}
 
@@ -1340,6 +1965,7 @@ export default function App() {
                     engine={engine}
                     onEngineChange={(next) => {
                       setEngine(next);
+                      markSettingsSaving();
                       showToast(`Processing mode set to ${next.replace("_", " ")}`);
                     }}
                     dataSource={dataSource}
@@ -1353,10 +1979,25 @@ export default function App() {
                     onUpdateMonitoringConfig={handleUpdateMonitoringConfig}
                     status={status}
                     onExportManifest={handleExportManifest}
+                    onOpenWizard={() => setWizardOpen(true)}
+                    onTrySearch={() => navigateTo("search")}
+                    saveState={settingsSaveState}
+                    checklistProgress={checklistProgress}
                   />
                 )}
+
+                {route === "not_found" && (
+                  <NotFoundView
+                    requestedPath={requestedPath}
+                    onGoHome={() => navigateTo("chat")}
+                    onGoLibrary={() => navigateTo("library")}
+                    onGoSearch={() => navigateTo("search")}
+                  />
+                )}
+                  </Suspense>
+                </ErrorBoundary>
               </div>
-            </motion.div>
+            </div>
           </main>
         </div>
       </div>
@@ -1373,6 +2014,10 @@ export default function App() {
               onClick={() => setLeftDrawerOpen(false)}
             />
             <motion.div
+              ref={drawerRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Navigation"
               className="mobile-drawer mobile-drawer--left"
               initial={{ x: -320, opacity: 0.7 }}
               animate={{ x: 0, opacity: 1 }}
@@ -1386,8 +2031,14 @@ export default function App() {
       </AnimatePresence>
 
       {/* Solid Neutral Preview & Full Details Dialog */}
+      <ErrorBoundary label="Preview dialog">
       <PreviewDialog
         file={dialogDetails}
+        fileIds={activeFiles.map((file) => file.id)}
+        onNavigateFile={(id) => {
+          setSelectedId(id);
+          setPreviewDialogId(id);
+        }}
         onClose={() => setPreviewDialogId(null)}
         onAskAboutFile={handleAskAboutFile}
         onUpdateNotes={handleUpdateNotes}
@@ -1398,6 +2049,7 @@ export default function App() {
         onTrashFile={handleTrashFile}
         onShare={(id) => showToast(`Share link copied for item #${id}`)}
       />
+      </ErrorBoundary>
 
       {/* Global Command Palette */}
       <CommandPalette
@@ -1405,6 +2057,10 @@ export default function App() {
         files={activeFiles}
         onClose={() => setCommandOpen(false)}
         onNavigate={navigateTo}
+        onOpenShortcuts={() => {
+          setCommandOpen(false);
+          setShortcutsOpen(true);
+        }}
         onSelectFile={(id) => {
           setSelectedId(id);
           setPreviewDialogId(id);
@@ -1417,7 +2073,7 @@ export default function App() {
         onSearchQuery={(q) => {
           setSearchQuery(q);
           navigateTo("search");
-          window.setTimeout(() => void runSearch(q), 20);
+          void runSearch(q, { force: true });
         }}
         onOpenAgent={() => {
           if (route !== "chat") {
@@ -1428,6 +2084,7 @@ export default function App() {
 
       {/* Persistent Global Agent Dock — available on every non-chat page */}
       {route !== "chat" && (
+        <ErrorBoundary label="Agent dock">
         <AgentDock
           open={agentChat.dockOpen}
           onOpenChange={agentChat.setDockOpen}
@@ -1460,7 +2117,7 @@ export default function App() {
             setSearchQuery(q);
             agentChat.setDockOpen(false);
             navigateTo("search");
-            window.setTimeout(() => void runSearch(q), 25);
+            void runSearch(q, { force: true });
           }}
           onSetMode={(mode) => {
             if (agentChat.activeSession) {
@@ -1470,14 +2127,36 @@ export default function App() {
             }
           }}
         />
+        </ErrorBoundary>
       )}
+
+      <BatchResultReport
+        report={batchReport}
+        onDismiss={() => setBatchReport(null)}
+        resolveLabel={(id) => {
+          const file = activeFiles.find((item) => item.id === id);
+          return file ? fileName(file.path) : `Item #${id}`;
+        }}
+      />
+
+      <ShortcutsCheatSheet open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+
+      <OnboardingWizard
+        open={wizardOpen}
+        existingFolders={activeFolders}
+        onAddFolder={handleAddWatchedFolder}
+        onApplyScanScope={handleApplyScanScope}
+        onComplete={handleWizardComplete}
+        onSkip={handleWizardSkip}
+      />
 
       {/* Transient Toast Feedback */}
       <div className="toast-region" aria-live="polite">
         <AnimatePresence>
           {toast && (
             <motion.div
-              className="toast-pill"
+              className={`toast-pill${toast.tone === "error" ? " toast-pill--error" : toast.tone === "success" ? " toast-pill--success" : ""}`}
+              role={toast.tone === "error" ? "alert" : "status"}
               initial={{ opacity: 0, y: 12, scale: 0.94 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.95 }}

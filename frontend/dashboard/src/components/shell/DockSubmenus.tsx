@@ -8,14 +8,13 @@ import {
   Trash2,
 } from "lucide-react";
 import { formatBytes } from "../../lib/format";
-import type { DataSourceMode, NavRoute, ThemePreference } from "../../types";
+import type { DataSourceMode, ThemePreference } from "../../types";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { ThemeToggle } from "../ui/ThemeToggle";
 import type {
-  CurationPreview,
+  ManagePreview,
   SearchPreview,
   SettingsPreview,
-  TrashPreview,
 } from "./navPreviewData";
 
 interface SearchSubmenuProps {
@@ -106,81 +105,85 @@ export function SearchSubmenu({
   );
 }
 
-interface ManageSubmenuProps {
-  route: NavRoute;
-  curation: CurationPreview;
-  trash: TrashPreview;
-  onNavigate: (route: NavRoute) => void;
+interface ManageWidgetProps {
+  isActive: boolean;
+  preview: ManagePreview;
+  onOpenManage: () => void;
 }
 
-export function ManageSubmenu({
-  route,
-  curation,
-  trash,
-  onNavigate,
-}: ManageSubmenuProps) {
+/**
+ * Glanceable dock widget for Manage. Curation and Trash stay visually separate,
+ * and navigation always opens the single unified Manage page.
+ */
+export function ManageWidget({ isActive, preview, onOpenManage }: ManageWidgetProps) {
+  const totalAttention = preview.reviewGroups + preview.trashCount;
+
   return (
     <div className="dock-sub-body">
       <div className="dock-sub-head">
         <span className="dock-sub-title">Manage</span>
-        <span className="count-chip">{curation.duplicateGroups + trash.itemCount}</span>
+        <span className="count-chip">{totalAttention}</span>
       </div>
 
-      <button
-        type="button"
-        className={`dock-sub-tile pressable${route === "curation" ? " dock-sub-tile--active" : ""}`}
-        onClick={() => onNavigate("curation")}
-      >
-        <div className="dock-sub-tile-top">
+      <div className="dock-manage-section">
+        <div className="dock-sub-row-between">
           <span className="dock-sub-tile-name">
-            <Layers size={15} aria-hidden="true" />
+            <Layers size={14} aria-hidden="true" />
             Curation
           </span>
-          <span className="count-chip">{curation.duplicateGroups}</span>
+          <span className="count-chip">{preview.reviewGroups}</span>
         </div>
         <div className="muted tabular" style={{ fontSize: "0.72rem" }}>
-          {curation.duplicateGroups} duplicate groups · {formatBytes(curation.reclaimBytes)} reclaimable
+          {preview.reviewGroups} review {preview.reviewGroups === 1 ? "group" : "groups"} ·{" "}
+          {formatBytes(preview.reclaimBytes)} reclaimable
         </div>
-        {(curation.activeJobs > 0 || curation.failedJobs > 0) && (
+        {(preview.activeJobs > 0 || preview.failedJobs > 0) && (
           <div className="nav-peek-chip-row">
-            {curation.activeJobs > 0 && (
+            {preview.activeJobs > 0 && (
               <span className="signal-pill signal-pill--review">
-                {curation.activeJobs} running
+                {preview.activeJobs} active
               </span>
             )}
-            {curation.failedJobs > 0 && (
+            {preview.failedJobs > 0 && (
               <span className="signal-pill signal-pill--risk">
-                {curation.failedJobs} failed
+                {preview.failedJobs} failed
               </span>
             )}
           </div>
         )}
-        {curation.topInsightTitle && (
+        {preview.topInsightTitle && (
           <div className="nav-peek-insight truncate">
             <Sparkles size={11} style={{ flexShrink: 0 }} aria-hidden="true" />
-            <span className="truncate">{curation.topInsightTitle}</span>
+            <span className="truncate">{preview.topInsightTitle}</span>
           </div>
         )}
-      </button>
+      </div>
 
-      <button
-        type="button"
-        className={`dock-sub-tile pressable${route === "trash" ? " dock-sub-tile--active" : ""}`}
-        onClick={() => onNavigate("trash")}
-      >
-        <div className="dock-sub-tile-top">
+      <div className="dock-manage-section dock-manage-section--trash">
+        <div className="dock-sub-row-between">
           <span className="dock-sub-tile-name">
-            <Trash2 size={15} aria-hidden="true" />
+            <Trash2 size={14} style={{ color: "var(--risk)" }} aria-hidden="true" />
             Trash
           </span>
-          <span className="count-chip">{trash.itemCount}</span>
+          <span className="count-chip">{preview.trashCount}</span>
         </div>
         <div className="muted tabular" style={{ fontSize: "0.72rem" }}>
-          {trash.itemCount === 0
+          {preview.trashCount === 0
             ? "Trash is empty"
-            : `${formatBytes(trash.totalBytes)} recoverable${trash.soonestDaysLeft !== null ? ` · ${trash.soonestDaysLeft}d left` : ""}`}
+            : `${formatBytes(preview.trashBytes)} recoverable${preview.trashSoonestDaysLeft !== null ? ` · ${preview.trashSoonestDaysLeft}d left` : ""}`}
         </div>
-      </button>
+      </div>
+
+      {!isActive && (
+        <button
+          type="button"
+          className="dock-sub-action-btn dock-sub-action-btn--primary pressable"
+          onClick={onOpenManage}
+        >
+          <span>Open Manage</span>
+          <ArrowUpRight size={14} aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 }

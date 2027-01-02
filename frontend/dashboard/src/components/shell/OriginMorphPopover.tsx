@@ -8,7 +8,8 @@ import {
 } from "react";
 import {
   prefersReducedMotion,
-  SPRING_PEEK,
+  SPRING_POPOVER,
+  SPRING_POPOVER_EXIT,
   type MorphRect,
 } from "../../lib/motion";
 
@@ -18,6 +19,8 @@ export interface OriginMorphPopoverProps {
   open: boolean;
   /** Key identifying the logical surface so switching triggers re-emerges from the new anchor. */
   surfaceKey: string;
+  /** Remount key used to dismiss the popover immediately on navigation (skips exit). */
+  dismissKey?: number;
   anchorRect: MorphRect | null;
   targetWidth: number;
   targetRadius?: number;
@@ -32,12 +35,20 @@ export interface OriginMorphPopoverProps {
   role?: "dialog" | "menu";
   ariaLabel: string;
   popoverRef?: RefObject<HTMLDivElement | null>;
+  onExitComplete?: () => void;
   onPointerEnter?: () => void;
   onPointerLeave?: () => void;
   children: ReactNode;
 }
 
-const CLOSE_TRANSITION = { duration: 0.18, ease: [0.4, 0, 1, 1] as const };
+const POPOVER_EXIT_TRANSITION = {
+  left: SPRING_POPOVER_EXIT,
+  top: SPRING_POPOVER_EXIT,
+  width: SPRING_POPOVER_EXIT,
+  height: SPRING_POPOVER_EXIT,
+  borderRadius: SPRING_POPOVER_EXIT,
+  opacity: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
+};
 
 function computeTargetRect(
   anchorRect: MorphRect,
@@ -67,6 +78,7 @@ function computeTargetRect(
 export function OriginMorphPopover({
   open,
   surfaceKey,
+  dismissKey = 0,
   anchorRect,
   targetWidth,
   targetRadius = 18,
@@ -79,6 +91,7 @@ export function OriginMorphPopover({
   role = "dialog",
   ariaLabel,
   popoverRef,
+  onExitComplete,
   onPointerEnter,
   onPointerLeave,
   children,
@@ -127,7 +140,7 @@ export function OriginMorphPopover({
   const activeLockedTop = lockedTopRef.current?.key === surfaceKey ? lockedTopRef.current.top : null;
 
   return (
-    <AnimatePresence>
+    <AnimatePresence key={dismissKey} onExitComplete={onExitComplete}>
       {open && effectiveAnchor && (
         (() => {
           const targetRect = computeTargetRect(
@@ -189,10 +202,10 @@ export function OriginMorphPopover({
                       height: effectiveAnchor.height,
                       borderRadius: effectiveAnchor.borderRadius,
                       opacity: 0,
-                      transition: CLOSE_TRANSITION,
+                      transition: POPOVER_EXIT_TRANSITION,
                     }
               }
-              transition={reduced ? { duration: 0.12 } : SPRING_PEEK}
+              transition={reduced ? { duration: 0.12 } : SPRING_POPOVER}
               onPointerEnter={onPointerEnter}
               onPointerLeave={onPointerLeave}
             >
@@ -208,9 +221,9 @@ export function OriginMorphPopover({
                 exit={
                   reduced
                     ? { scaleX: 1, scaleY: 1, transition: { duration: 0.1 } }
-                    : { ...scaleInit, transition: CLOSE_TRANSITION }
+                    : { ...scaleInit, transition: SPRING_POPOVER_EXIT }
                 }
-                transition={reduced ? { duration: 0.12 } : SPRING_PEEK}
+                transition={reduced ? { duration: 0.12 } : SPRING_POPOVER}
               >
                 <div
                   ref={innerRef}

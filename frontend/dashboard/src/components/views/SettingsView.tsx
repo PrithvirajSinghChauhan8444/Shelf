@@ -9,13 +9,17 @@ import type {
   ThemePreference,
   WatchedFolder,
 } from "../../types";
+import { PREFERENCE_KEYS } from "../../lib/preferences";
 import { AsciiShelfBackdrop } from "../chat/AsciiShelfBackdrop";
 import { HOME_BACKDROP_SCENES } from "../chat/asciiScenes/asciiSceneTypes";
 import { MonitoringRulesCard } from "../settings/MonitoringRulesCard";
+import { OnboardingChecklist, type SetupProgress } from "../settings/OnboardingChecklist";
 import {
   WatchedFoldersSection,
   type NewWatchedFolderInput,
 } from "../settings/WatchedFoldersSection";
+import { DismissibleCallout } from "../ui/DismissibleCallout";
+import { SaveStateIndicator, type SaveState } from "../ui/SaveStateIndicator";
 import { Switch } from "../ui/Switch";
 import { ThemeToggle } from "../ui/ThemeToggle";
 
@@ -37,6 +41,10 @@ interface SettingsViewProps {
   onUpdateMonitoringConfig: (patch: Partial<MonitoringConfig>) => void;
   status: ServiceStatus | null;
   onExportManifest: () => void;
+  onOpenWizard: () => void;
+  onTrySearch: () => void;
+  saveState: SaveState;
+  checklistProgress: SetupProgress;
 }
 
 const ENGINES: Array<{
@@ -91,8 +99,19 @@ export function SettingsView({
   onUpdateMonitoringConfig,
   status,
   onExportManifest,
+  onOpenWizard,
+  onTrySearch,
+  saveState,
+  checklistProgress,
 }: SettingsViewProps) {
   const [voiceAnswers, setVoiceAnswers] = useState(false);
+
+  const scrollToAppearance = () => {
+    const target = document.getElementById("appearance-section");
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const themeControl = target?.querySelector<HTMLElement>("[role='tablist'] button, button");
+    themeControl?.focus();
+  };
 
   return (
     <div className="view-stack">
@@ -103,7 +122,28 @@ export function SettingsView({
             Watched folders, watcher exclusions, AI processing engine, appearance, and service diagnostics.
           </p>
         </div>
+        <SaveStateIndicator state={saveState} savedLabel="Settings saved" />
       </div>
+
+      <DismissibleCallout
+        storageKey={PREFERENCE_KEYS.whatsNewDismissed}
+        tone="whats-new"
+        title="What’s new in this build"
+      >
+        Library now loads with layout-shaped skeletons, remembers grid/list + density in the URL and
+        locally, paginates with explicit “Load more”, and keeps cached files available offline.
+        Press <kbd className="kbd">?</kbd> anywhere for the keyboard shortcut sheet.
+      </DismissibleCallout>
+
+      <OnboardingChecklist
+        folders={folders}
+        progress={checklistProgress}
+        onAddFolder={onOpenWizard}
+        onRescanAll={onRescanAll}
+        onTrySearch={onTrySearch}
+        onOpenAppearance={scrollToAppearance}
+        onOpenWizard={onOpenWizard}
+      />
 
       {/* Watched Folders & Per-Folder Monitoring Controls */}
       <WatchedFoldersSection
@@ -207,7 +247,7 @@ export function SettingsView({
 
       <div className="settings-grid">
         {/* Appearance & Theme */}
-        <section className="surface-card">
+        <section className="surface-card" id="appearance-section">
           <h2>Appearance & Theme</h2>
           <div className="setting-row">
             <div>
@@ -245,7 +285,7 @@ export function SettingsView({
           <div className="setting-row">
             <div>
               <h3 style={{ fontSize: "0.84375rem" }}>Orchestration API</h3>
-              <p className="mono muted">/api/v1/status · Go (:8080)</p>
+              <p className="mono muted">/api/v1/status · Go (:7100)</p>
             </div>
             <span className={`signal-pill${status ? " signal-pill--safe" : " signal-pill--review"}`}>
               {status ? `Phase ${status.phase} · ${status.status}` : "Standby"}
@@ -254,7 +294,7 @@ export function SettingsView({
           <div className="setting-row">
             <div>
               <h3 style={{ fontSize: "0.84375rem" }}>Retrieval & AI Service</h3>
-              <p className="mono muted">Python (:8100) · LanceDB + FTS5</p>
+              <p className="mono muted">Python (:7200) · LanceDB + FTS5</p>
             </div>
             <span className="signal-pill">Scaffold</span>
           </div>

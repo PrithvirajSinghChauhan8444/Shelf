@@ -10,12 +10,12 @@ A self-contained specification for the opaque **Origin-Morph** hover preview and
 
 ### Beat 1 — Hover Preview (Opaque Arising Pop-up)
 When the pointer hovers (or focuses) a **non-active** item in the icon rail:
-1. Wait `95ms` (`NAV_HOVER_OPEN_DELAY_MS`) before opening so fast pointer sweeps don't flicker.
+1. Gate with hover intent before opening so fast pointer sweeps don't flicker: `110ms` dwell (`HOVER_INTENT_DWELL_MS`) with a `6px` movement tolerance (`HOVER_INTENT_MOVE_TOLERANCE_PX`); movement beyond the tolerance resets the dwell timer.
 2. Measure the anchor button's live `DOMRect` (`left`, `top`, `width`, `height`, `borderRadius: 12`).
 3. Mount a single **100% opaque** card (`background: var(--surface-elevated)`, `opacity: 1` from frame 1) starting at the exact anchor bounds (`38×38`, `border-radius: 12px`).
-4. Spring the card outward (`SPRING_PEEK`) to its viewport-clamped resting rect (`280px × measuredHeight`, `border-radius: 18px`, `anchor.right + 12px`).
-5. Render the **real widget immediately** inside the card and scale it directly with the box (`scaleX: anchorW / 280`, `scaleY: anchorH / cardH` → `1, 1` with `transform-origin: top left` on the same `SPRING_PEEK`).
-6. Keep a `140ms` close grace timer (`NAV_HOVER_CLOSE_DELAY_MS`) so the pointer can travel onto the card to inspect or click it.
+4. Spring the card outward (`SPRING_POPOVER`) to its viewport-clamped resting rect (`280px × measuredHeight`, `border-radius: 18px`, `anchor.right + 12px`).
+5. Render the **real widget immediately** inside the card and scale it directly with the box (`scaleX: anchorW / 280`, `scaleY: anchorH / cardH` → `1, 1` with `transform-origin: top left` on the same `SPRING_POPOVER`).
+6. Keep a `140ms` close grace timer (`NAV_HOVER_CLOSE_DELAY_MS`) so the pointer can travel onto the card to inspect or click it; on close, retract with critically damped `SPRING_POPOVER_EXIT` plus a `200ms` opacity fade (no abrupt collapse).
 7. Retarget the same card smoothly with zero delay when moving between non-active icons.
 8. **Active-page guard:** If the user hovers or focuses the **currently active** page's icon, immediately cancel any open timer and close any open preview. Never show a widget for the page already open.
 
@@ -35,11 +35,14 @@ When the user clicks either a non-active nav icon or its open preview card:
 
 | Constant | Value | Purpose |
 | --- | --- | --- |
-| `SPRING_PEEK` | `{ type: "spring", bounce: 0.08, duration: 0.56 }` | Hover pop-up & widget scale open |
+| `SPRING_POPOVER` | `{ type: "spring", bounce: 0, duration: 0.42 }` | Smooth hover pop-up open |
+| `SPRING_POPOVER_EXIT` | `{ type: "spring", bounce: 0, duration: 0.32 }` | Smooth hover pop-up close/retract |
+| `SPRING_PEEK` | `{ type: "spring", bounce: 0.08, duration: 0.56 }` | Legacy preview card / drop-up open |
 | `SPRING_MORPH` | `{ type: "spring", bounce: 0, duration: 0.68 }` | Live destination page expansion (no wobble) |
-| `NAV_HOVER_OPEN_DELAY_MS` | `95` | Prevents flicker on fast cursor pass-through |
+| `HOVER_INTENT_DWELL_MS` | `110` | Dwell required before committing hover preview |
+| `HOVER_INTENT_MOVE_TOLERANCE_PX` | `6` | Pointer movement that resets the dwell timer |
 | `NAV_HOVER_CLOSE_DELAY_MS` | `140` | Pointer-bridge grace period onto the card |
-| Close animation | `{ duration: 0.18, ease: [0.4, 0, 1, 1] }` | Brisk retract back into anchor icon |
+| Close animation | `SPRING_POPOVER_EXIT` + `200ms` opacity fade | Smooth retract, no abrupt collapse |
 | Safety release timer | `850ms` | Guarantees `.route-morph-frame` always clears |
 | `PEEK_WIDTH` / `PEEK_GAP` | `280px` / `12px` | Floating widget card width and rail offset |
 

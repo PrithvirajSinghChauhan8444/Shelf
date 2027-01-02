@@ -17,7 +17,6 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
-  Trash2,
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -25,9 +24,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from "react-dom";
 import {
   captureMorphRect,
+  HOVER_INTENT_DWELL_MS,
+  HOVER_INTENT_MOVE_TOLERANCE_PX,
   INSTANT_TRANSITION,
   NAV_HOVER_CLOSE_DELAY_MS,
-  NAV_HOVER_OPEN_DELAY_MS,
   prefersReducedMotion,
   SPRING_SNAPPY,
   type MorphRect,
@@ -42,20 +42,38 @@ import type {
 } from "../../types";
 import { BrandMark } from "../ui/BrandMark";
 import { SegmentedControl } from "../ui/SegmentedControl";
+import { prefetchRoute } from "../../lib/routePrefetch";
 import type { ConnectionState } from "../ui/StatusBadge";
 import { Tooltip } from "../ui/Tooltip";
-import { ManageSubmenu, SearchSubmenu, SettingsSubmenu } from "./DockSubmenus";
+import { ManageWidget, SearchSubmenu, SettingsSubmenu } from "./DockSubmenus";
 import { OriginMorphPopover } from "./OriginMorphPopover";
 import { SessionsSubmenu } from "./SessionsSubmenu";
+import { SessionsSurface } from "./SessionsSurface";
 import type {
-  CurationPreview,
+  ManagePreview,
   NavPreviewMap,
   SearchPreview,
   SettingsPreview,
-  TrashPreview,
 } from "./navPreviewData";
 
 type DockGroup = "library" | "search" | "chat" | "manage" | "settings";
+
+interface HoveredSubmenuState {
+  folder: WatchedFolder;
+  anchorRect: MorphRect;
+  originRight: number;
+  maxHeight: number;
+}
+
+interface PendingFlyout {
+  folder: WatchedFolder;
+  rowEl: HTMLElement;
+}
+
+interface PendingSubmenu {
+  group: DockGroup;
+  requireHover: boolean;
+}
 
 interface LeftRailProps {
   route: NavRoute;
@@ -71,8 +89,7 @@ interface LeftRailProps {
   onSelectTag: (tag: string | null) => void;
   counts: {
     library: number;
-    curation: number;
-    trash: number;
+    manage: number;
     links: number;
     indexed: number;
   };
@@ -105,7 +122,7 @@ const DESKTOP_DOCK_ITEMS: Array<{
   { id: "library", label: "Library", icon: LayoutGrid, defaultRoute: "library", routes: ["library", "timeline", "links"] },
   { id: "search", label: "Search", icon: Search, defaultRoute: "search", routes: ["search"] },
   { id: "chat", label: "Chat", icon: MessageSquare, defaultRoute: "chat", routes: ["chat"] },
-  { id: "manage", label: "Manage", icon: Layers, defaultRoute: "curation", routes: ["curation", "trash"] },
+  { id: "manage", label: "Manage", icon: Layers, defaultRoute: "manage", routes: ["manage"] },
   { id: "settings", label: "Settings", icon: Settings, defaultRoute: "settings", routes: ["settings"] },
 ];
 
@@ -115,8 +132,7 @@ const MOBILE_NAV_ITEMS: Array<{ id: NavRoute; label: string; icon: typeof Layout
   { id: "chat", label: "Chat", icon: MessageSquare },
   { id: "timeline", label: "Timeline", icon: CalendarDays },
   { id: "links", label: "Smart Links", icon: Network },
-  { id: "curation", label: "Curation", icon: Layers },
-  { id: "trash", label: "Trash", icon: Trash2 },
+  { id: "manage", label: "Manage", icon: Layers },
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
@@ -136,7 +152,7 @@ const DOCK_GLYPH_SPRING = {
 
 function fallbackDockCenterY(group: DockGroup | null): number {
   const index = group ? DESKTOP_DOCK_ITEMS.findIndex((item) => item.id === group) : 0;
-  return 6 + Math.max(0, index) * 48 + 18;
+  return 6 + Math.max(0, index) * 54 + 18;
 }
 
 export function LeftRail({
@@ -184,22 +200,21 @@ export function LeftRail({
     dockRight: number;
     maxHeight: number;
   } | null>(null);
-  const [hoveredSubmenu, setHoveredSubmenu] = useState<{
-    folder: WatchedFolder;
-    anchorRect: MorphRect;
-    originRight: number;
-    maxHeight: number;
-  } | null>(null);
+  const [submenuDismissKey, setSubmenuDismissKey] = useState(0);
+  const [hoveredSubmenu, setHoveredSubmenu] = useState<HoveredSubmenuState | null>(null);
   const [drawerStatusOpen, setDrawerStatusOpen] = useState(false);
 
   const railRef = useRef<HTMLElement>(null);
   const dockNavRef = useRef<HTMLElement>(null);
   const dockBtnRefs = useRef<Partial<Record<DockGroup, HTMLButtonElement | null>>>({});
   const popoverRef = useRef<HTMLDivElement>(null);
+  const chatSurfaceRef = useRef<HTMLDivElement>(null);
   const folderFlyoutRef = useRef<HTMLDivElement>(null);
   const statusBtnRef = useRef<HTMLButtonElement>(null);
 
-  const openTimerRef = useRef<number | null>(null);
+  const intentTimerRef = useRef<number | null>(null);
+  const intentCandidateRef = useRef<DockGroup | null>(null);
+  const intentOriginRef = useRef<{ x: number; y: number } | null>(null);
   const closeTimerRef = useRef<number | null>(null);
   const flyoutOpenTimerRef = useRef<number | null>(null);
   const flyoutCloseTimerRef = useRef<number | null>(null);
@@ -207,11 +222,19 @@ export function LeftRail({
   activeSubmenuRef.current = activeSubmenu;
   const hoveredDockRef = useRef<DockGroup | null>(null);
   hoveredDockRef.current = hoveredDockItem;
+  const hoveredSubmenuRef = useRef<HoveredSubmenuState | null>(null);
+  hoveredSubmenuRef.current = hoveredSubmenu;
   const expandedRef = useRef(expanded);
   expandedRef.current = expanded;
   const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const pendingSubmenuRef = useRef<PendingSubmenu | null>(null);
+  const submenuExitInFlightRef = useRef(false);
+  const pendingFlyoutRef = useRef<PendingFlyout | null>(null);
+  const flyoutExitInFlightRef = useRef(false);
+  const hoveredFolderRowRef = useRef<HTMLElement | null>(null);
 
   const hasActiveFilter = selectedFolder !== null || selectedTag !== null;
+  const isChatPinned = isFloatingDock && sessionsPinned && route === "chat";
   const indexedPct = counts.library > 0 ? Math.round((counts.indexed / counts.library) * 100) : 0;
   const dotColor =
     connection === "online"
@@ -222,16 +245,22 @@ export function LeftRail({
           ? "var(--risk)"
           : "var(--ink-muted)";
 
-  const clearTimers = useCallback(() => {
-    if (openTimerRef.current !== null) {
-      window.clearTimeout(openTimerRef.current);
-      openTimerRef.current = null;
+  const cancelHoverIntent = useCallback(() => {
+    if (intentTimerRef.current !== null) {
+      window.clearTimeout(intentTimerRef.current);
+      intentTimerRef.current = null;
     }
+    intentCandidateRef.current = null;
+    intentOriginRef.current = null;
+  }, []);
+
+  const clearTimers = useCallback(() => {
+    cancelHoverIntent();
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
     }
-  }, []);
+  }, [cancelHoverIntent]);
 
   const clearFlyoutTimers = useCallback(() => {
     if (flyoutOpenTimerRef.current !== null) {
@@ -262,39 +291,157 @@ export function LeftRail({
     return { anchorRect, dockRight, maxHeight };
   }, []);
 
+  const isSubmenuSurfaceVisible = useCallback(() => {
+    const group = activeSubmenuRef.current;
+    if (group === null) return false;
+    return !(group === "chat" && sessionsPinned && route === "chat");
+  }, [route, sessionsPinned]);
+
+  const beginFlyoutExit = useCallback(() => {
+    const current = hoveredSubmenuRef.current;
+    if (
+      current !== null &&
+      activeSubmenuRef.current === "library" &&
+      Boolean(current.folder.children?.length)
+    ) {
+      flyoutExitInFlightRef.current = true;
+    }
+    setHoveredSubmenu(null);
+  }, []);
+
+  const finalizeSubmenuOpen = useCallback(
+    (group: DockGroup) => {
+      const origin = measureOrigin(group);
+      if (!origin) return false;
+      if (group !== "library") {
+        clearFlyoutTimers();
+        pendingFlyoutRef.current = null;
+        beginFlyoutExit();
+      }
+      pendingSubmenuRef.current = null;
+      submenuExitInFlightRef.current = false;
+      setSubmenuOrigin(origin);
+      setActiveSubmenu(group);
+      return true;
+    },
+    [beginFlyoutExit, clearFlyoutTimers, measureOrigin],
+  );
+
+  const requestSubmenuTransition = useCallback(
+    (group: DockGroup, requireHover: boolean) => {
+      if (activeSubmenuRef.current === group) {
+        pendingSubmenuRef.current = null;
+        return;
+      }
+      if (submenuExitInFlightRef.current) {
+        pendingSubmenuRef.current = { group, requireHover };
+        return;
+      }
+      if (activeSubmenuRef.current !== null && isSubmenuSurfaceVisible()) {
+        pendingSubmenuRef.current = { group, requireHover };
+        submenuExitInFlightRef.current = true;
+        if (activeSubmenuRef.current === "library" || group !== "library") {
+          clearFlyoutTimers();
+          pendingFlyoutRef.current = null;
+          beginFlyoutExit();
+        }
+        setActiveSubmenu(null);
+        return;
+      }
+      finalizeSubmenuOpen(group);
+    },
+    [beginFlyoutExit, clearFlyoutTimers, finalizeSubmenuOpen, isSubmenuSurfaceVisible],
+  );
+
   const closeAllSubmenus = useCallback(() => {
     clearTimers();
     clearFlyoutTimers();
-    setHoveredSubmenu(null);
+    pendingSubmenuRef.current = null;
+    pendingFlyoutRef.current = null;
+    if (isSubmenuSurfaceVisible()) {
+      submenuExitInFlightRef.current = true;
+    }
+    beginFlyoutExit();
     setActiveSubmenu(null);
     if (expandedRef.current && isFloatingDock) {
       onToggleExpanded();
     }
-  }, [clearFlyoutTimers, clearTimers, isFloatingDock, onToggleExpanded]);
+  }, [
+    beginFlyoutExit,
+    clearFlyoutTimers,
+    clearTimers,
+    isFloatingDock,
+    isSubmenuSurfaceVisible,
+    onToggleExpanded,
+  ]);
+
+  /**
+   * Navigation dismisses the hover menu immediately without waiting for hover-out
+   * or playing the retract animation, so the destination page can expand from the
+   * captured popover rect unobstructed.
+   */
+  const dismissAllSubmenusForNavigation = useCallback(() => {
+    clearTimers();
+    clearFlyoutTimers();
+    pendingSubmenuRef.current = null;
+    pendingFlyoutRef.current = null;
+    submenuExitInFlightRef.current = false;
+    flyoutExitInFlightRef.current = false;
+    setHoveredSubmenu(null);
+    setActiveSubmenu(null);
+    if (isSubmenuSurfaceVisible()) {
+      setSubmenuDismissKey((prev) => prev + 1);
+    }
+  }, [clearFlyoutTimers, clearTimers, isSubmenuSurfaceVisible]);
 
   const scheduleSubmenuOpen = useCallback(
     (group: DockGroup) => {
       if (!canHover()) return;
       if (group === "chat" && sessionsPinned && route === "chat") return;
-      clearTimers();
-      const openNow = () => {
-        const origin = measureOrigin(group);
-        if (!origin) return;
-        if (group !== "library") {
-          clearFlyoutTimers();
-          setHoveredSubmenu(null);
-        }
-        setSubmenuOrigin(origin);
-        setActiveSubmenu(group);
-      };
-      if (activeSubmenuRef.current !== null) {
-        openNow();
+      cancelHoverIntent();
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+      if (activeSubmenuRef.current !== null || submenuExitInFlightRef.current) {
+        requestSubmenuTransition(group, true);
         return;
       }
-      openTimerRef.current = window.setTimeout(openNow, NAV_HOVER_OPEN_DELAY_MS);
+      finalizeSubmenuOpen(group);
     },
-    [canHover, clearFlyoutTimers, clearTimers, measureOrigin, route, sessionsPinned],
+    [
+      canHover,
+      cancelHoverIntent,
+      finalizeSubmenuOpen,
+      requestSubmenuTransition,
+      route,
+      sessionsPinned,
+    ],
   );
+
+  const commitDockHover = useCallback(
+    (group: DockGroup) => {
+      cancelHoverIntent();
+      if (hoveredDockRef.current !== group) {
+        hoveredDockRef.current = group;
+        setHoveredDockItem(group);
+      }
+      scheduleSubmenuOpen(group);
+    },
+    [cancelHoverIntent, scheduleSubmenuOpen],
+  );
+
+  const handleSubmenuExitComplete = useCallback(() => {
+    if (!submenuExitInFlightRef.current) return;
+    submenuExitInFlightRef.current = false;
+    const pending = pendingSubmenuRef.current;
+    pendingSubmenuRef.current = null;
+    if (!pending) return;
+    if (!canHover()) return;
+    if (pending.requireHover && hoveredDockRef.current !== pending.group) return;
+    if (pending.group === "chat" && sessionsPinned && route === "chat") return;
+    finalizeSubmenuOpen(pending.group);
+  }, [canHover, finalizeSubmenuOpen, route, sessionsPinned]);
 
   const isPointerInsideMenus = useCallback(() => {
     const pt = lastPointerRef.current;
@@ -309,6 +456,7 @@ export function LeftRail({
       return false;
     };
     if (isInside(popoverRef.current)) return true;
+    if (isInside(chatSurfaceRef.current)) return true;
     if (isInside(folderFlyoutRef.current)) return true;
     const activeGroup = activeSubmenuRef.current;
     if (activeGroup && isInside(dockBtnRefs.current[activeGroup])) return true;
@@ -318,10 +466,7 @@ export function LeftRail({
 
   const scheduleSubmenuClose = useCallback(() => {
     if (!canHover()) return;
-    if (openTimerRef.current !== null) {
-      window.clearTimeout(openTimerRef.current);
-      openTimerRef.current = null;
-    }
+    cancelHoverIntent();
     if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
     const attemptClose = () => {
       closeTimerRef.current = null;
@@ -334,7 +479,7 @@ export function LeftRail({
       closeAllSubmenus();
     };
     closeTimerRef.current = window.setTimeout(attemptClose, CLOSE_GRACE_MS);
-  }, [canHover, closeAllSubmenus, isPointerInsideMenus]);
+  }, [canHover, cancelHoverIntent, closeAllSubmenus, isPointerInsideMenus]);
 
   const cancelSubmenuClose = useCallback(() => {
     if (closeTimerRef.current !== null) {
@@ -343,30 +488,63 @@ export function LeftRail({
     }
   }, []);
 
+  const openFlyoutNow = useCallback((folder: WatchedFolder, rowEl: HTMLElement) => {
+    const popRect = popoverRef.current?.getBoundingClientRect();
+    const anchorRect = captureMorphRect(rowEl, 8);
+    if (!anchorRect) return;
+    const maxHeight = Math.max(180, window.innerHeight - 32);
+    const originRight = popRect?.right ?? anchorRect.left + anchorRect.width;
+    pendingFlyoutRef.current = null;
+    flyoutExitInFlightRef.current = false;
+    setHoveredSubmenu({ folder, anchorRect, originRight, maxHeight });
+  }, []);
+
   const scheduleFlyoutOpen = useCallback(
     (folder: WatchedFolder, rowEl: HTMLElement | null) => {
       if (!isFloatingDock || !canHover() || treeQuery.trim()) return;
       clearFlyoutTimers();
+      const current = hoveredSubmenuRef.current;
       if (!folder.children?.length || !rowEl) {
+        pendingFlyoutRef.current = null;
+        beginFlyoutExit();
+        return;
+      }
+      if (current?.folder.id === folder.id) {
+        openFlyoutNow(folder, rowEl);
+        return;
+      }
+      if (flyoutExitInFlightRef.current) {
+        pendingFlyoutRef.current = { folder, rowEl };
+        return;
+      }
+      if (current !== null) {
+        pendingFlyoutRef.current = { folder, rowEl };
+        flyoutExitInFlightRef.current = true;
         setHoveredSubmenu(null);
         return;
       }
-      const openNow = () => {
-        const popRect = popoverRef.current?.getBoundingClientRect();
-        const anchorRect = captureMorphRect(rowEl, 8);
-        if (!anchorRect) return;
-        const maxHeight = Math.max(180, window.innerHeight - 32);
-        const originRight = popRect?.right ?? anchorRect.left + anchorRect.width;
-        setHoveredSubmenu({ folder, anchorRect, originRight, maxHeight });
-      };
-      if (hoveredSubmenu) {
-        openNow();
-        return;
-      }
-      flyoutOpenTimerRef.current = window.setTimeout(openNow, 80);
+      flyoutOpenTimerRef.current = window.setTimeout(() => {
+        flyoutOpenTimerRef.current = null;
+        if (hoveredFolderRowRef.current !== rowEl) return;
+        openFlyoutNow(folder, rowEl);
+      }, 80);
     },
-    [canHover, clearFlyoutTimers, hoveredSubmenu, isFloatingDock, treeQuery],
+    [beginFlyoutExit, canHover, clearFlyoutTimers, isFloatingDock, openFlyoutNow, treeQuery],
   );
+
+  const handleFlyoutExitComplete = useCallback(() => {
+    if (!flyoutExitInFlightRef.current) return;
+    flyoutExitInFlightRef.current = false;
+    const pending = pendingFlyoutRef.current;
+    pendingFlyoutRef.current = null;
+    if (!pending) return;
+    if (activeSubmenuRef.current !== "library") return;
+    if (hoveredFolderRowRef.current !== pending.rowEl) return;
+    if (!pending.rowEl.isConnected) return;
+    if (treeQuery.trim()) return;
+    if (!pending.folder.children?.length) return;
+    openFlyoutNow(pending.folder, pending.rowEl);
+  }, [openFlyoutNow, treeQuery]);
 
   const scheduleFlyoutClose = useCallback(() => {
     if (flyoutOpenTimerRef.current !== null) {
@@ -386,10 +564,11 @@ export function LeftRail({
         const r = flyout.getBoundingClientRect();
         if (pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom) return;
       }
-      setHoveredSubmenu(null);
+      pendingFlyoutRef.current = null;
+      beginFlyoutExit();
     };
     flyoutCloseTimerRef.current = window.setTimeout(attemptFlyoutClose, 160);
-  }, []);
+  }, [beginFlyoutExit]);
 
   const cancelFlyoutClose = useCallback(() => {
     if (flyoutCloseTimerRef.current !== null) {
@@ -402,16 +581,21 @@ export function LeftRail({
   useEffect(() => {
     if (!isFloatingDock) return;
     if (expanded && activeSubmenuRef.current !== "library") {
-      const origin = measureOrigin("library");
-      if (origin) {
-        setSubmenuOrigin(origin);
-        setActiveSubmenu("library");
+      requestSubmenuTransition("library", false);
+    } else if (!expanded) {
+      if (pendingSubmenuRef.current?.group === "library") {
+        pendingSubmenuRef.current = null;
       }
-    } else if (!expanded && activeSubmenuRef.current === "library") {
-      setHoveredSubmenu(null);
-      setActiveSubmenu(null);
+      if (activeSubmenuRef.current === "library") {
+        pendingSubmenuRef.current = null;
+        submenuExitInFlightRef.current = true;
+        clearFlyoutTimers();
+        pendingFlyoutRef.current = null;
+        beginFlyoutExit();
+        setActiveSubmenu(null);
+      }
     }
-  }, [expanded, isFloatingDock, measureOrigin]);
+  }, [beginFlyoutExit, clearFlyoutTimers, expanded, isFloatingDock, requestSubmenuTransition]);
 
   useEffect(() => {
     if (!activeSubmenu || !isFloatingDock) return;
@@ -419,6 +603,7 @@ export function LeftRail({
       const target = event.target as Node;
       if (
         popoverRef.current?.contains(target) ||
+        chatSurfaceRef.current?.contains(target) ||
         folderFlyoutRef.current?.contains(target) ||
         Object.values(dockBtnRefs.current).some((btn) => btn?.contains(target))
       ) {
@@ -432,7 +617,8 @@ export function LeftRail({
     const onResize = () => {
       const origin = measureOrigin(activeSubmenu);
       if (origin) setSubmenuOrigin(origin);
-      setHoveredSubmenu(null);
+      pendingFlyoutRef.current = null;
+      beginFlyoutExit();
     };
     const onMove = (event: PointerEvent) => {
       lastPointerRef.current = { x: event.clientX, y: event.clientY };
@@ -456,6 +642,7 @@ export function LeftRail({
     };
   }, [
     activeSubmenu,
+    beginFlyoutExit,
     cancelSubmenuClose,
     closeAllSubmenus,
     isFloatingDock,
@@ -467,17 +654,26 @@ export function LeftRail({
   useEffect(() => {
     if (activeSubmenu !== "library") {
       setTreeQuery("");
-      setHoveredSubmenu(null);
+      pendingFlyoutRef.current = null;
       clearFlyoutTimers();
+      beginFlyoutExit();
     }
-  }, [activeSubmenu, clearFlyoutTimers]);
+  }, [activeSubmenu, beginFlyoutExit, clearFlyoutTimers]);
 
   useEffect(() => {
     if (treeMode !== "folders") {
+      pendingFlyoutRef.current = null;
       clearFlyoutTimers();
-      setHoveredSubmenu(null);
+      beginFlyoutExit();
     }
-  }, [clearFlyoutTimers, treeMode]);
+  }, [beginFlyoutExit, clearFlyoutTimers, treeMode]);
+
+  useEffect(() => {
+    if (!isChatPinned || activeSubmenu !== "chat") return;
+    pendingSubmenuRef.current = null;
+    clearTimers();
+    setActiveSubmenu(null);
+  }, [activeSubmenu, clearTimers, isChatPinned]);
 
   useEffect(() => () => {
     clearTimers();
@@ -502,22 +698,45 @@ export function LeftRail({
   }, []);
 
   const handleDockNavPointer = useCallback(
-    (clientY: number) => {
+    (clientX: number, clientY: number) => {
       if (!canHover()) return;
       const next = pickClosestDockItem(clientY);
-      if (!next || next === hoveredDockRef.current) return;
-      hoveredDockRef.current = next;
-      setHoveredDockItem(next);
-      scheduleSubmenuOpen(next);
+      if (!next) {
+        cancelHoverIntent();
+        return;
+      }
+      if (next === hoveredDockRef.current) {
+        cancelHoverIntent();
+        return;
+      }
+      const origin = intentOriginRef.current;
+      if (intentCandidateRef.current === next && origin) {
+        const distance = Math.hypot(clientX - origin.x, clientY - origin.y);
+        if (distance <= HOVER_INTENT_MOVE_TOLERANCE_PX) return;
+        intentOriginRef.current = { x: clientX, y: clientY };
+        if (intentTimerRef.current !== null) window.clearTimeout(intentTimerRef.current);
+      } else {
+        intentCandidateRef.current = next;
+        intentOriginRef.current = { x: clientX, y: clientY };
+        if (intentTimerRef.current !== null) window.clearTimeout(intentTimerRef.current);
+      }
+      intentTimerRef.current = window.setTimeout(() => {
+        intentTimerRef.current = null;
+        if (intentCandidateRef.current !== next) return;
+        intentCandidateRef.current = null;
+        intentOriginRef.current = null;
+        commitDockHover(next);
+      }, HOVER_INTENT_DWELL_MS);
     },
-    [canHover, pickClosestDockItem, scheduleSubmenuOpen],
+    [canHover, cancelHoverIntent, commitDockHover, pickClosestDockItem],
   );
 
   const handleDockNavPointerLeave = useCallback(() => {
+    cancelHoverIntent();
     hoveredDockRef.current = null;
     setHoveredDockItem(null);
     scheduleSubmenuClose();
-  }, [scheduleSubmenuClose]);
+  }, [cancelHoverIntent, scheduleSubmenuClose]);
 
   const normalizedTreeQuery = treeQuery.trim().toLowerCase();
 
@@ -547,28 +766,30 @@ export function LeftRail({
         isFloatingDock && targetRoute !== route
           ? captureMorphRect(popoverRef.current, 20)
           : null;
-      closeAllSubmenus();
+      dismissAllSubmenusForNavigation();
       onNavigate(targetRoute, fromRect);
     },
-    [closeAllSubmenus, isFloatingDock, onNavigate, route],
+    [dismissAllSubmenusForNavigation, isFloatingDock, onNavigate, route],
   );
 
   const handleDockClick = useCallback(
     (group: DockGroup, defaultRoute: NavRoute) => {
+      cancelHoverIntent();
       if (group === "chat") {
         const fromRect =
           isFloatingDock && route !== "chat"
             ? (activeSubmenu === "chat"
-                ? captureMorphRect(popoverRef.current, 20)
+                ? (captureMorphRect(chatSurfaceRef.current, 20) ??
+                  captureMorphRect(dockBtnRefs.current.chat ?? null, 13))
                 : captureMorphRect(dockBtnRefs.current.chat ?? null, 13))
             : null;
-        closeAllSubmenus();
+        if (isFloatingDock && !sessionsPinned) dismissAllSubmenusForNavigation();
         onCreateNewChat(fromRect);
         return;
       }
 
       if (defaultRoute === route) {
-        closeAllSubmenus();
+        dismissAllSubmenusForNavigation();
         return;
       }
 
@@ -577,10 +798,19 @@ export function LeftRail({
             ? captureMorphRect(popoverRef.current, 20)
             : captureMorphRect(dockBtnRefs.current[group] ?? null, 13))
         : null;
-      closeAllSubmenus();
+      dismissAllSubmenusForNavigation();
       onNavigate(defaultRoute, fromRect);
     },
-    [activeSubmenu, closeAllSubmenus, isFloatingDock, onCreateNewChat, onNavigate, route],
+    [
+      activeSubmenu,
+      cancelHoverIntent,
+      dismissAllSubmenusForNavigation,
+      isFloatingDock,
+      onCreateNewChat,
+      onNavigate,
+      route,
+      sessionsPinned,
+    ],
   );
 
   const handleSelectFolderItem = (path: string | null) => {
@@ -729,10 +959,21 @@ export function LeftRail({
                     key={folder.id}
                     onPointerEnter={
                       isFloating
-                        ? (event) => scheduleFlyoutOpen(folder, event.currentTarget)
+                        ? (event) => {
+                            hoveredFolderRowRef.current = event.currentTarget;
+                            scheduleFlyoutOpen(folder, event.currentTarget);
+                          }
                         : undefined
                     }
-                    onPointerLeave={isFloating ? scheduleFlyoutClose : undefined}
+                    onPointerLeave={
+                      isFloating
+                        ? (event) => {
+                            if (hoveredFolderRowRef.current !== event.currentTarget) return;
+                            hoveredFolderRowRef.current = null;
+                            scheduleFlyoutClose();
+                          }
+                        : undefined
+                    }
                   >
                     <div className="tree-parent-row">
                       {!isFloating &&
@@ -865,47 +1106,12 @@ export function LeftRail({
         />
       );
     }
-    if (activeSubmenu === "chat") {
-      return (
-        <SessionsSubmenu
-          sessions={chatSessions}
-          activeSessionId={activeChatSessionId}
-          pinned={sessionsPinned}
-          onTogglePinned={() => {
-            const nextPinned = !sessionsPinned;
-            onToggleSessionsPinned();
-            if (nextPinned && route !== "chat") {
-              const fromRect = captureMorphRect(popoverRef.current, 20);
-              closeAllSubmenus();
-              onSelectChatSession(activeChatSessionId ?? chatSessions[0]?.id ?? "", fromRect);
-            } else if (nextPinned) {
-              closeAllSubmenus();
-            }
-          }}
-          onSelectSession={(sessionId) => {
-            const fromRect =
-              route !== "chat" ? captureMorphRect(popoverRef.current, 20) : null;
-            closeAllSubmenus();
-            onSelectChatSession(sessionId, fromRect);
-          }}
-          onCreateSession={() => {
-            const fromRect =
-              route !== "chat" ? captureMorphRect(popoverRef.current, 20) : null;
-            closeAllSubmenus();
-            onCreateNewChat(fromRect);
-          }}
-          onTogglePinSession={onTogglePinChatSession}
-          onDeleteSession={onDeleteChatSession}
-        />
-      );
-    }
     if (activeSubmenu === "manage") {
       return (
-        <ManageSubmenu
-          route={route}
-          curation={navPreviews.curation as CurationPreview}
-          trash={navPreviews.trash as TrashPreview}
-          onNavigate={navigateFromSubmenu}
+        <ManageWidget
+          isActive={route === "manage"}
+          preview={navPreviews.manage as ManagePreview}
+          onOpenManage={() => navigateFromSubmenu("manage")}
         />
       );
     }
@@ -927,16 +1133,52 @@ export function LeftRail({
     );
   };
 
-  const submenuWidth =
-    activeSubmenu === "chat" ? 316 : activeSubmenu === "library" ? 276 : 272;
-  const submenuMinHeight =
-    activeSubmenu === "chat"
-      ? Math.min(520, submenuOrigin?.maxHeight ?? 520)
-      : undefined;
+  const renderSessionsSurfaceContent = () => {
+    const captureSurfaceRect = () =>
+      route !== "chat" ? captureMorphRect(chatSurfaceRef.current, 20) : null;
+    return (
+      <SessionsSubmenu
+        sessions={chatSessions}
+        activeSessionId={activeChatSessionId}
+        pinned={sessionsPinned}
+        onTogglePinned={() => {
+          const nextPinned = !sessionsPinned;
+          const fromRect = nextPinned && route !== "chat" ? captureSurfaceRect() : null;
+          onToggleSessionsPinned();
+          if (nextPinned && route !== "chat") {
+            onSelectChatSession(
+              activeChatSessionId ?? chatSessions[0]?.id ?? "",
+              fromRect,
+            );
+          }
+        }}
+        onSelectSession={(sessionId) => {
+          const fromRect = captureSurfaceRect();
+          if (route !== "chat" && !sessionsPinned) dismissAllSubmenusForNavigation();
+          onSelectChatSession(sessionId, fromRect);
+        }}
+        onCreateSession={() => {
+          const fromRect = captureSurfaceRect();
+          if (route !== "chat" && !sessionsPinned) dismissAllSubmenusForNavigation();
+          onCreateNewChat(fromRect);
+        }}
+        onTogglePinSession={onTogglePinChatSession}
+        onDeleteSession={onDeleteChatSession}
+      />
+    );
+  };
+
+  const submenuWidth = activeSubmenu === "library" ? 276 : 272;
+  const chatSurfaceOpen = isFloatingDock && (isChatPinned || activeSubmenu === "chat");
+  const chatAnchorRect =
+    (activeSubmenu === "chat" ? submenuOrigin?.anchorRect : null) ??
+    captureMorphRect(chatAnchorRef?.current ?? dockBtnRefs.current.chat ?? null, 13);
+  const chatDockRight =
+    submenuOrigin?.dockRight ?? railRef.current?.getBoundingClientRect().right ?? null;
   const activeDockGroup: DockGroup | null =
     DESKTOP_DOCK_ITEMS.find((item) => item.routes.includes(route))?.id ?? null;
   const expandedDockGroup: DockGroup | null = isFloatingDock
-    ? (hoveredDockItem ?? activeSubmenu ?? activeDockGroup)
+    ? (hoveredDockItem ?? activeSubmenu ?? null)
     : null;
   const isLensOnActive =
     expandedDockGroup !== null && expandedDockGroup === activeDockGroup;
@@ -959,6 +1201,12 @@ export function LeftRail({
         ? btn.offsetTop + btn.offsetHeight / 2
         : fallbackDockCenterY(expandedDockGroup);
       setLensCenterY((prev) => (Math.abs(prev - nextY) > 0.5 ? nextY : prev));
+    } else if (activeDockGroup) {
+      const btn = dockBtnRefs.current[activeDockGroup];
+      const nextY = btn
+        ? btn.offsetTop + btn.offsetHeight / 2
+        : fallbackDockCenterY(activeDockGroup);
+      setLensCenterY((prev) => (Math.abs(prev - nextY) > 0.5 ? nextY : prev));
     }
     if (activeDockGroup) {
       const btn = dockBtnRefs.current[activeDockGroup];
@@ -975,7 +1223,20 @@ export function LeftRail({
       className={`left-rail-shell${isFloatingDock ? " left-rail-shell--dock" : ""}${expanded && !isFloatingDock ? " left-rail-shell--expanded" : ""}`}
       aria-label="Workspace navigation"
     >
-      <div className={`icon-strip${isFloatingDock ? " icon-strip--dock" : ""}`}>
+      <div
+        className={`icon-strip${isFloatingDock ? " icon-strip--dock" : ""}`}
+        onPointerEnter={
+          isFloatingDock
+            ? (event) => handleDockNavPointer(event.clientX, event.clientY)
+            : undefined
+        }
+        onPointerMove={
+          isFloatingDock
+            ? (event) => handleDockNavPointer(event.clientX, event.clientY)
+            : undefined
+        }
+        onPointerLeave={isFloatingDock ? handleDockNavPointerLeave : undefined}
+      >
         {!isFloatingDock && (
           <div className="icon-strip-top">
             <Tooltip content="Shelf — Go to Chat" side="top">
@@ -999,9 +1260,6 @@ export function LeftRail({
             ref={dockNavRef}
             className="icon-strip-nav icon-strip-nav--dock"
             aria-label="Primary views"
-            onPointerEnter={(event) => handleDockNavPointer(event.clientY)}
-            onPointerMove={(event) => handleDockNavPointer(event.clientY)}
-            onPointerLeave={handleDockNavPointerLeave}
           >
             <motion.span
               aria-hidden="true"
@@ -1032,7 +1290,7 @@ export function LeftRail({
               const isExpanded = expandedDockGroup === item.id;
               const hasAttentionDot =
                 (item.id === "library" && hasActiveFilter) ||
-                (item.id === "manage" && (counts.curation > 0 || counts.trash > 0));
+                (item.id === "manage" && counts.manage > 0);
               const ariaLabel =
                 item.id === "library" && hasActiveFilter
                   ? "Library (filter active)"
@@ -1053,9 +1311,11 @@ export function LeftRail({
                   aria-current={active ? "page" : undefined}
                   aria-expanded={previewing}
                   onFocus={() => {
-                    hoveredDockRef.current = item.id;
-                    setHoveredDockItem(item.id);
-                    scheduleSubmenuOpen(item.id);
+                    item.routes.forEach((route) => prefetchRoute(route));
+                    commitDockHover(item.id);
+                  }}
+                  onPointerEnter={() => {
+                    item.routes.forEach((route) => prefetchRoute(route));
                   }}
                   onBlur={(event) => {
                     const next = event.relatedTarget as Node | null;
@@ -1063,10 +1323,12 @@ export function LeftRail({
                       next &&
                       (dockNavRef.current?.contains(next) ||
                         popoverRef.current?.contains(next) ||
+                        chatSurfaceRef.current?.contains(next) ||
                         folderFlyoutRef.current?.contains(next))
                     ) {
                       return;
                     }
+                    cancelHoverIntent();
                     hoveredDockRef.current = null;
                     setHoveredDockItem(null);
                     scheduleSubmenuClose();
@@ -1128,6 +1390,8 @@ export function LeftRail({
                       className={`rail-icon-btn${active ? " rail-icon-btn--active" : ""}`}
                       aria-label={item.label}
                       aria-current={active ? "page" : undefined}
+                      onPointerEnter={() => prefetchRoute(item.id)}
+                      onFocus={() => prefetchRoute(item.id)}
                       onClick={() =>
                         item.id === "chat" ? onCreateNewChat(null) : onNavigate(item.id)
                       }
@@ -1147,7 +1411,7 @@ export function LeftRail({
             </nav>
 
             <div className="icon-strip-bottom">
-              <Tooltip content="Quick jump (⌘K)">
+              <Tooltip content="Quick jump (⌘K) · Shortcuts (?)">
                 <button
                   type="button"
                   className="rail-icon-btn pressable"
@@ -1232,21 +1496,40 @@ export function LeftRail({
         typeof document !== "undefined" &&
         createPortal(
           <>
+            <SessionsSurface
+              open={chatSurfaceOpen}
+              mode={isChatPinned ? "pinned" : "hover"}
+              dismissKey={submenuDismissKey}
+              anchorRect={chatAnchorRect}
+              dockRight={chatDockRight}
+              surfaceRef={chatSurfaceRef}
+              onExitComplete={handleSubmenuExitComplete}
+              onPointerEnter={cancelSubmenuClose}
+              onPointerLeave={() => {
+                if (isChatPinned) return;
+                scheduleFlyoutClose();
+                scheduleSubmenuClose();
+              }}
+            >
+              {renderSessionsSurfaceContent()}
+            </SessionsSurface>
+
             <OriginMorphPopover
-              open={activeSubmenu !== null && !(activeSubmenu === "chat" && sessionsPinned && route === "chat")}
+              open={activeSubmenu !== null && activeSubmenu !== "chat"}
               surfaceKey={`dock-submenu-${activeSubmenu ?? "none"}`}
+              dismissKey={submenuDismissKey}
               anchorRect={submenuOrigin?.anchorRect ?? null}
               originRight={submenuOrigin?.dockRight}
               targetWidth={submenuWidth}
               targetRadius={20}
               gap={16}
-              minHeight={submenuMinHeight}
               maxHeight={submenuOrigin?.maxHeight ?? 540}
               zIndex={845}
-              className={`dock-submenu-card${activeSubmenu === "chat" ? " sessions-morph-card" : ""}${activeSubmenu === "library" ? " folders-morph-card" : ""}`}
+              className={`dock-submenu-card${activeSubmenu === "library" ? " folders-morph-card" : ""}`}
               role="dialog"
               ariaLabel={`${activeSubmenu ?? "Dock"} menu`}
               popoverRef={popoverRef}
+              onExitComplete={handleSubmenuExitComplete}
               onPointerEnter={cancelSubmenuClose}
               onPointerLeave={() => {
                 scheduleFlyoutClose();
@@ -1259,6 +1542,7 @@ export function LeftRail({
             <OriginMorphPopover
               open={Boolean(activeSubmenu === "library" && hoveredSubmenu && hoveredSubmenu.folder.children)}
               surfaceKey={`subfolder-${hoveredSubmenu?.folder.id ?? "none"}`}
+              dismissKey={submenuDismissKey}
               anchorRect={hoveredSubmenu?.anchorRect ?? null}
               originRight={hoveredSubmenu?.originRight}
               targetWidth={228}
@@ -1270,6 +1554,7 @@ export function LeftRail({
               role="menu"
               ariaLabel={`${hoveredSubmenu?.folder.name ?? "Folder"} subfolders`}
               popoverRef={folderFlyoutRef}
+              onExitComplete={handleFlyoutExitComplete}
               onPointerEnter={() => {
                 cancelSubmenuClose();
                 cancelFlyoutClose();

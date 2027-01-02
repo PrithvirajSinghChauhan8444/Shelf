@@ -53,6 +53,18 @@
   --surface-glass: rgba(20, 20, 20, 0.82);
   --surface-glass-strong: rgba(22, 22, 22, 0.94);
   --surface-toolbar: rgba(12, 12, 12, 0.78);
+  --surface-glass-hero: rgba(16, 18, 22, 0.36);
+  --surface-glass-hero-hover: rgba(24, 28, 36, 0.48);
+  --surface-glass-hero-active: rgba(28, 32, 40, 0.52);
+  --border-glass-hero: rgba(255, 255, 255, 0.14);
+  --glass-blur-hero: blur(22px) saturate(185%);
+  --shadow-glass-hero:
+    0 12px 34px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+  --surface-session-card: var(--surface-glass-hero);
+  --surface-session-card-hover: var(--surface-glass-hero-hover);
+  --surface-session-card-active: var(--surface-glass-hero-active);
   --specular-edge: rgba(255, 255, 255, 0.06);
   --item: #1c1c1c;
   --hover: #252525;
@@ -174,6 +186,18 @@
   --dot-grid: rgba(20, 23, 31, 0.11);
   --edge-mask-top: linear-gradient(to bottom, #f8f9fb 0%, rgba(248, 249, 251, 0.85) 48%, transparent 100%);
   --edge-mask-surface: linear-gradient(to bottom, #ffffff 0%, rgba(255, 255, 255, 0.85) 50%, transparent 100%);
+  --surface-glass-hero: rgba(255, 255, 255, 0.42);
+  --surface-glass-hero-hover: rgba(255, 255, 255, 0.58);
+  --surface-glass-hero-active: rgba(255, 255, 255, 0.64);
+  --border-glass-hero: rgba(255, 255, 255, 0.72);
+  --glass-blur-hero: blur(22px) saturate(190%);
+  --shadow-glass-hero:
+    0 12px 32px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.04);
+  --surface-session-card: var(--surface-glass-hero);
+  --surface-session-card-hover: var(--surface-glass-hero-hover);
+  --surface-session-card-active: var(--surface-glass-hero-active);
   --glass-blur: blur(26px) saturate(175%);
   --hatch-stripe: repeating-linear-gradient(
     -45deg,

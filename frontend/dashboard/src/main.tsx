@@ -8,13 +8,19 @@ import { MotionConfig } from "motion/react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
+import { OverlayStackProvider } from "./state/OverlayStackContext";
 import { WorkspaceProvider } from "./state/WorkspaceContext";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/components.css";
 import "./styles/shell.css";
 import "./styles/views.css";
+import "./styles/manage.css";
+import "./styles/manage-tiles.css";
+import "./styles/manage-trash.css";
 import "./styles/chat.css";
+import "./styles/states.css";
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {
@@ -24,9 +30,13 @@ if (!rootElement) {
 createRoot(rootElement).render(
   <StrictMode>
     <MotionConfig reducedMotion="user">
-      <WorkspaceProvider>
-        <App />
-      </WorkspaceProvider>
+      <OverlayStackProvider>
+        <WorkspaceProvider>
+          <ErrorBoundary label="Shelf">
+            <App />
+          </ErrorBoundary>
+        </WorkspaceProvider>
+      </OverlayStackProvider>
     </MotionConfig>
   </StrictMode>,
 );

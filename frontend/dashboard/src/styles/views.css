@@ -213,6 +213,7 @@
   contain: layout style paint;
   content-visibility: auto;
   contain-intrinsic-size: auto 230px;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
 }
 
 .file-tile:hover {
@@ -223,6 +224,16 @@
 .file-tile--selected {
   background: var(--surface-elevated);
   box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-card-hover);
+}
+
+.file-tile--checked {
+  background: var(--surface-elevated);
+  box-shadow: 0 0 0 2px var(--focus-accent), var(--shadow-card-hover);
+}
+
+.file-tile--checked:hover {
+  background: var(--surface-elevated);
+  box-shadow: 0 0 0 2px var(--focus-accent), var(--shadow-card-hover);
 }
 
 .file-tile--deleting {
@@ -255,6 +266,7 @@
   top: 8px;
   left: 8px;
   right: 8px;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -263,16 +275,16 @@
 
 .file-check {
   pointer-events: auto;
-  width: 22px;
-  height: 22px;
-  border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.45);
-  background: rgba(18, 18, 18, 0.58);
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  background: rgba(18, 18, 18, 0.42);
   color: #ffffff;
   display: grid;
   place-items: center;
-  opacity: 0;
-  transition: opacity 120ms ease, background-color 120ms ease, transform 90ms ease-out;
+  opacity: 0.78;
+  transition: opacity 120ms ease, background-color 120ms ease, border-color 120ms ease, transform 90ms ease-out;
 }
 
 .file-tile:hover .file-check,
@@ -282,10 +294,35 @@
   opacity: 1;
 }
 
-.file-check--on {
+.file-check:hover {
+  opacity: 1;
+  background: rgba(18, 18, 18, 0.72);
+  border-color: rgba(255, 255, 255, 0.9);
+  transform: scale(1.06);
+}
+
+.file-check:focus-visible {
+  outline: 2px solid var(--focus-accent);
+  outline-offset: 2px;
+}
+
+.file-check--on,
+.file-check--on:hover {
   opacity: 1;
   background: var(--focus-accent);
   border-color: transparent;
+}
+
+/* Quiet grid by default: kind badge surfaces on hover/focus/selection */
+.file-tile-overlay > .kind-badge {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.file-tile:hover .file-tile-overlay > .kind-badge,
+.file-tile:focus-within .file-tile-overlay > .kind-badge,
+.file-tile--checked .file-tile-overlay > .kind-badge {
+  opacity: 1;
 }
 
 .file-tile-body {
@@ -351,8 +388,7 @@
 
 .file-row--deleting .file-row-dim {
   opacity: 0.52;
-  filter: blur(1.4px);
-  transition: opacity 280ms var(--shelf-ease-out), filter 280ms var(--shelf-ease-out);
+  transition: opacity 280ms var(--shelf-ease-out);
 }
 
 .row-delete-btn {
@@ -379,6 +415,7 @@
 
 /* File List Table */
 .table-shell {
+  position: relative;
   width: 100%;
   border-radius: var(--r-lg);
   box-shadow: var(--shadow-card);
@@ -427,6 +464,18 @@
   background: var(--active-subtle);
 }
 
+.file-row--checked td {
+  background: var(--focus-soft);
+}
+
+.file-row--checked:hover td {
+  background: color-mix(in srgb, var(--focus-soft), var(--hover) 45%);
+}
+
+.file-row--checked td:first-child {
+  box-shadow: inset 3px 0 0 var(--focus-accent);
+}
+
 .file-row-name {
   display: flex;
   align-items: center;
@@ -454,6 +503,67 @@
   -webkit-backdrop-filter: var(--glass-blur);
   box-shadow: var(--shadow-popover), inset 0 1px 0 var(--specular-edge);
   border: 1px solid var(--border);
+}
+
+.batch-bar-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.batch-bar-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.selected-file-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.selected-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 190px;
+  height: 25px;
+  padding: 0 4px 0 9px;
+  border-radius: var(--r-pill);
+  background: var(--item);
+  color: var(--ink-secondary);
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+.selected-file-chip--overflow {
+  padding: 0 9px;
+  color: var(--ink-muted);
+}
+
+.selected-file-chip-remove {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: var(--ink-muted);
+}
+
+.selected-file-chip-remove:hover {
+  background: var(--hover);
+  color: var(--ink-primary);
 }
 
 /* Empty State */
@@ -998,7 +1108,9 @@
 .route-morph-seq .file-tile,
 .route-morph-seq .dense-tile {
   opacity: 0;
-  animation: shelf-tile-seq-in 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  /* Finish the stagger early enough that lazy-mounted tiles complete before
+     the 680ms morph releases the frame, preventing a snap at completion. */
+  animation: shelf-tile-seq-in 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .route-morph-seq .folder-card:nth-child(1),
@@ -1006,45 +1118,45 @@
 .route-morph-seq .dense-tile:nth-child(1) { animation-delay: 0ms; }
 .route-morph-seq .folder-card:nth-child(2),
 .route-morph-seq .file-tile:nth-child(2),
-.route-morph-seq .dense-tile:nth-child(2) { animation-delay: 18ms; }
+.route-morph-seq .dense-tile:nth-child(2) { animation-delay: 6ms; }
 .route-morph-seq .folder-card:nth-child(3),
 .route-morph-seq .file-tile:nth-child(3),
-.route-morph-seq .dense-tile:nth-child(3) { animation-delay: 36ms; }
+.route-morph-seq .dense-tile:nth-child(3) { animation-delay: 12ms; }
 .route-morph-seq .folder-card:nth-child(4),
 .route-morph-seq .file-tile:nth-child(4),
-.route-morph-seq .dense-tile:nth-child(4) { animation-delay: 54ms; }
+.route-morph-seq .dense-tile:nth-child(4) { animation-delay: 18ms; }
 .route-morph-seq .file-tile:nth-child(5),
-.route-morph-seq .dense-tile:nth-child(5) { animation-delay: 72ms; }
+.route-morph-seq .dense-tile:nth-child(5) { animation-delay: 24ms; }
 .route-morph-seq .file-tile:nth-child(6),
-.route-morph-seq .dense-tile:nth-child(6) { animation-delay: 90ms; }
+.route-morph-seq .dense-tile:nth-child(6) { animation-delay: 30ms; }
 .route-morph-seq .file-tile:nth-child(7),
-.route-morph-seq .dense-tile:nth-child(7) { animation-delay: 108ms; }
+.route-morph-seq .dense-tile:nth-child(7) { animation-delay: 36ms; }
 .route-morph-seq .file-tile:nth-child(8),
-.route-morph-seq .dense-tile:nth-child(8) { animation-delay: 126ms; }
+.route-morph-seq .dense-tile:nth-child(8) { animation-delay: 42ms; }
 .route-morph-seq .file-tile:nth-child(9),
-.route-morph-seq .dense-tile:nth-child(9) { animation-delay: 144ms; }
+.route-morph-seq .dense-tile:nth-child(9) { animation-delay: 48ms; }
 .route-morph-seq .file-tile:nth-child(10),
-.route-morph-seq .dense-tile:nth-child(10) { animation-delay: 162ms; }
+.route-morph-seq .dense-tile:nth-child(10) { animation-delay: 54ms; }
 .route-morph-seq .file-tile:nth-child(11),
-.route-morph-seq .dense-tile:nth-child(11) { animation-delay: 180ms; }
+.route-morph-seq .dense-tile:nth-child(11) { animation-delay: 60ms; }
 .route-morph-seq .file-tile:nth-child(12),
-.route-morph-seq .dense-tile:nth-child(12) { animation-delay: 198ms; }
+.route-morph-seq .dense-tile:nth-child(12) { animation-delay: 66ms; }
 .route-morph-seq .file-tile:nth-child(13),
-.route-morph-seq .dense-tile:nth-child(13) { animation-delay: 216ms; }
+.route-morph-seq .dense-tile:nth-child(13) { animation-delay: 72ms; }
 .route-morph-seq .file-tile:nth-child(14),
-.route-morph-seq .dense-tile:nth-child(14) { animation-delay: 234ms; }
+.route-morph-seq .dense-tile:nth-child(14) { animation-delay: 78ms; }
 .route-morph-seq .file-tile:nth-child(15),
-.route-morph-seq .dense-tile:nth-child(15) { animation-delay: 252ms; }
+.route-morph-seq .dense-tile:nth-child(15) { animation-delay: 84ms; }
 .route-morph-seq .file-tile:nth-child(16),
-.route-morph-seq .dense-tile:nth-child(16) { animation-delay: 270ms; }
+.route-morph-seq .dense-tile:nth-child(16) { animation-delay: 90ms; }
 .route-morph-seq .file-tile:nth-child(17),
-.route-morph-seq .dense-tile:nth-child(17) { animation-delay: 288ms; }
+.route-morph-seq .dense-tile:nth-child(17) { animation-delay: 96ms; }
 .route-morph-seq .file-tile:nth-child(18),
-.route-morph-seq .dense-tile:nth-child(18) { animation-delay: 306ms; }
+.route-morph-seq .dense-tile:nth-child(18) { animation-delay: 102ms; }
 .route-morph-seq .file-tile:nth-child(19),
-.route-morph-seq .dense-tile:nth-child(19) { animation-delay: 324ms; }
+.route-morph-seq .dense-tile:nth-child(19) { animation-delay: 108ms; }
 .route-morph-seq .file-tile:nth-child(n+20),
-.route-morph-seq .dense-tile:nth-child(n+20) { animation-delay: 342ms; }
+.route-morph-seq .dense-tile:nth-child(n+20) { animation-delay: 114ms; }
 
 @media (prefers-reduced-motion: reduce) {
   .route-morph-seq .folder-card,

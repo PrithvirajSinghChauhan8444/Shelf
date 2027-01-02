@@ -3,6 +3,8 @@ import type { NavRoute } from "../types.ts";
 export interface AppLocationState {
   route: NavRoute;
   chatSessionId: string | null;
+  search: string;
+  requestedPath: string | null;
 }
 
 export interface ResolveRouteOptions {
@@ -25,9 +27,9 @@ export const VIEW_PATHS: Readonly<Record<NavRoute, string>> = {
   search: "/search",
   timeline: "/timeline",
   links: "/links",
-  curation: "/curation",
-  trash: "/trash",
+  manage: "/manage",
   settings: "/settings",
+  not_found: "/404",
 };
 
 const ROUTE_BY_SEGMENT: Readonly<Record<string, NavRoute>> = {
@@ -35,10 +37,13 @@ const ROUTE_BY_SEGMENT: Readonly<Record<string, NavRoute>> = {
   search: "search",
   timeline: "timeline",
   links: "links",
-  curation: "curation",
-  trash: "trash",
+  manage: "manage",
   settings: "settings",
+  "404": "not_found",
 };
+
+// Old split views normalize into the unified Manage page.
+const LEGACY_MANAGE_SEGMENTS: ReadonlySet<string> = new Set(["curation", "trash"]);
 
 const ROOT_ALIAS_SEGMENTS: ReadonlySet<string> = new Set([
   "home",
@@ -104,8 +109,58 @@ export function buildRoutePath(route: NavRoute, chatSessionId?: string | null): 
   return VIEW_PATHS[route];
 }
 
+export type QueryPatch = Record<string, string | null | undefined>;
+
+/**
+ * Parse a URL query string into a plain key/value record.
+ * Duplicate keys keep the first value so state stays predictable.
+ */
+export function parseQueryString(search: string): Record<string, string> {
+  const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+  const record: Record<string, string> = {};
+  for (const [key, value] of params.entries()) {
+    if (!(key in record)) record[key] = value;
+  }
+  return record;
+}
+
+/**
+ * Serialize a query record, omitting empty values. Returns "" or "?a=b".
+ */
+export function buildQueryString(params: Record<string, string | null | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    const trimmed = value?.trim();
+    if (!trimmed) continue;
+    search.set(key, trimmed);
+  }
+  const serialized = search.toString();
+  return serialized ? `?${serialized}` : "";
+}
+
+/**
+ * Merge a patch into an existing query string. `null`/empty removes the key.
+ */
+export function updateQueryString(currentSearch: string, patch: QueryPatch): string {
+  const next = parseQueryString(currentSearch);
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null || value === undefined || value.trim() === "") {
+      delete next[key];
+    } else {
+      next[key] = value;
+    }
+  }
+  return buildQueryString(next);
+}
+
+function normalizeSearchInput(search: string): string {
+  if (!search) return "";
+  return search.startsWith("?") ? search : `?${search}`;
+}
+
 function buildResolved(
   state: AppLocationState,
+  canonicalPath: string,
   canonicalUrl: string,
   needsReplace: boolean,
   migratedFromHash: boolean,
@@ -113,11 +168,48 @@ function buildResolved(
   return {
     route: state.route,
     chatSessionId: state.chatSessionId,
-    canonicalPath: buildRoutePath(state.route, state.chatSessionId),
+    search: state.search,
+    requestedPath: state.requestedPath,
+    canonicalPath,
     canonicalUrl,
     needsReplace,
     migratedFromHash,
   };
+}
+
+function validRoute(
+  route: NavRoute,
+  search: string,
+  hash: string,
+  originalUrl: string,
+  migratedFromHash: boolean,
+): ResolvedRoute {
+  const canonicalPath = buildRoutePath(route);
+  const canonicalUrl = `${canonicalPath}${search}${hash}`;
+  return buildResolved(
+    { route, chatSessionId: null, search, requestedPath: null },
+    canonicalPath,
+    canonicalUrl,
+    migratedFromHash || originalUrl !== canonicalUrl,
+    migratedFromHash,
+  );
+}
+
+function notFoundRoute(
+  normalizedPath: string,
+  search: string,
+  hash: string,
+  originalUrl: string,
+  migratedFromHash: boolean,
+): ResolvedRoute {
+  const canonicalUrl = `${normalizedPath}${search}${hash}`;
+  return buildResolved(
+    { route: "not_found", chatSessionId: null, search, requestedPath: normalizedPath },
+    normalizedPath,
+    canonicalUrl,
+    migratedFromHash || originalUrl !== canonicalUrl,
+    migratedFromHash,
+  );
 }
 
 /**
@@ -128,7 +220,7 @@ export function resolveRoute(
   rawPathname: string,
   options: ResolveRouteOptions = {},
 ): ResolvedRoute {
-  const inputSearch = options.search ?? "";
+  const inputSearch = normalizeSearchInput(options.search ?? "");
   const inputHash = options.hash ?? "";
   const legacyTarget = extractLegacyHashPath(inputHash);
   const migratedFromHash = legacyTarget !== null;
@@ -137,16 +229,18 @@ export function resolveRoute(
     ? splitTarget(legacyTarget)
     : { pathname: rawPathname, search: inputSearch, hash: inputHash };
 
-  const effectiveSearch = parsedSource.search || inputSearch;
+  const effectiveSearch = normalizeSearchInput(parsedSource.search || inputSearch);
   const effectiveHash = migratedFromHash ? parsedSource.hash : inputHash;
   const rawPath = parsedSource.pathname || "/";
   const normalizedPath = normalizePathname(rawPath);
   const originalUrl = `${rawPathname}${inputSearch}${inputHash}`;
 
   if (normalizedPath === "/") {
-    const canonicalUrl = `/${effectiveSearch}${effectiveHash}`;
+    const canonicalPath = buildRoutePath("chat");
+    const canonicalUrl = `${canonicalPath}${effectiveSearch}${effectiveHash}`;
     return buildResolved(
-      { route: DEFAULT_ROUTE, chatSessionId: null },
+      { route: "chat", chatSessionId: null, search: effectiveSearch, requestedPath: null },
+      canonicalPath,
       canonicalUrl,
       migratedFromHash || originalUrl !== canonicalUrl,
       migratedFromHash,
@@ -157,9 +251,11 @@ export function resolveRoute(
   const firstLower = segments[0].toLowerCase();
 
   if (segments.length === 1 && ROOT_ALIAS_SEGMENTS.has(firstLower)) {
-    const canonicalUrl = `/${effectiveSearch}${effectiveHash}`;
+    const canonicalPath = buildRoutePath("chat");
+    const canonicalUrl = `${canonicalPath}${effectiveSearch}${effectiveHash}`;
     return buildResolved(
-      { route: DEFAULT_ROUTE, chatSessionId: null },
+      { route: "chat", chatSessionId: null, search: effectiveSearch, requestedPath: null },
+      canonicalPath,
       canonicalUrl,
       true,
       migratedFromHash,
@@ -172,39 +268,64 @@ export function resolveRoute(
       const canonicalPath = buildRoutePath("chat", sessionId);
       const canonicalUrl = `${canonicalPath}${effectiveSearch}${effectiveHash}`;
       return buildResolved(
-        { route: "chat", chatSessionId: sessionId },
+        {
+          route: "chat",
+          chatSessionId: sessionId,
+          search: effectiveSearch,
+          requestedPath: null,
+        },
+        canonicalPath,
         canonicalUrl,
         migratedFromHash || originalUrl !== canonicalUrl,
         migratedFromHash,
       );
     }
-    return buildResolved(
-      { route: DEFAULT_ROUTE, chatSessionId: null },
-      "/",
-      true,
+    return notFoundRoute(
+      normalizedPath,
+      effectiveSearch,
+      effectiveHash,
+      originalUrl,
       migratedFromHash,
     );
   }
 
   if (segments.length === 1) {
-    const matchedRoute = ROUTE_BY_SEGMENT[firstLower];
-    if (matchedRoute) {
-      const canonicalPath = buildRoutePath(matchedRoute);
-      const canonicalUrl = `${canonicalPath}${effectiveSearch}${effectiveHash}`;
+    const matchedRoute =
+      ROUTE_BY_SEGMENT[firstLower] ??
+      (LEGACY_MANAGE_SEGMENTS.has(firstLower) ? "manage" : undefined);
+    if (matchedRoute === "not_found") {
       return buildResolved(
-        { route: matchedRoute, chatSessionId: null },
-        canonicalUrl,
-        migratedFromHash || originalUrl !== canonicalUrl,
+        {
+          route: "not_found",
+          chatSessionId: null,
+          search: effectiveSearch,
+          requestedPath: null,
+        },
+        VIEW_PATHS.not_found,
+        `${VIEW_PATHS.not_found}${effectiveSearch}${effectiveHash}`,
+        migratedFromHash ||
+          originalUrl !== `${VIEW_PATHS.not_found}${effectiveSearch}${effectiveHash}`,
+        migratedFromHash,
+      );
+    }
+    if (matchedRoute) {
+      return validRoute(
+        matchedRoute,
+        effectiveSearch,
+        effectiveHash,
+        originalUrl,
         migratedFromHash,
       );
     }
   }
 
-  // Unknown paths fall back to Chat home with URL replacement.
-  return buildResolved(
-    { route: DEFAULT_ROUTE, chatSessionId: null },
-    "/",
-    true,
+  // Unknown paths render the catch-all 404 route without overwriting the URL,
+  // so dead deep links stay shareable and diagnosable.
+  return notFoundRoute(
+    normalizedPath,
+    effectiveSearch,
+    effectiveHash,
+    originalUrl,
     migratedFromHash,
   );
 }
